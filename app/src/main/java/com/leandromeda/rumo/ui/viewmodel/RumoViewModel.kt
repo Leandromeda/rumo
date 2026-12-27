@@ -1,0 +1,328 @@
+package com.leandromeda.rumo.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.leandromeda.rumo.AppContainer
+import com.leandromeda.rumo.data.local.AppPreferences
+import com.leandromeda.rumo.data.local.PreferencesStore
+import com.leandromeda.rumo.data.repository.TripRepository
+import com.leandromeda.rumo.domain.logic.BalanceCalculator
+import com.leandromeda.rumo.domain.model.Expense
+import com.leandromeda.rumo.domain.model.ExpenseCategory
+import com.leandromeda.rumo.domain.model.ExpenseVisibility
+import com.leandromeda.rumo.domain.model.Participant
+import com.leandromeda.rumo.domain.model.SyncStatus
+import com.leandromeda.rumo.domain.model.SyncTransport
+import com.leandromeda.rumo.domain.model.ThemeMode
+import com.leandromeda.rumo.domain.model.Trip
+import com.leandromeda.rumo.domain.model.TripFinancialSummary
+import com.leandromeda.rumo.domain.model.TripOverview
+import com.leandromeda.rumo.sync.NearbyBluetoothPeer
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class TripDetailState(
+    val trip: Trip? = null,
+    val participants: List<Participant> = emptyList(),
+    val expenses: List<Expense> = emptyList(),
+    val summary: TripFinancialSummary = TripFinancialSummary(
+        sharedTotalCents = 0L,
+        privateTotalCents = 0L,
+        mySharedPaidCents = 0L,
+        mySharedQuotaCents = 0L,
+        myTotalTripCostCents = 0L,
+        myNetBalanceCents = 0L,
+        participantBalances = emptyList(),
+        settlements = emptyList()
+    )
+)
+
+class RumoViewModel(
+    private val repository: TripRepository,
+    private val preferencesStore: PreferencesStore
+) : ViewModel() {
+
+    val tripOverviews: StateFlow<List<TripOverview>> =
+        repository.observeTripOverviews()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val preferences: StateFlow<AppPreferences> = preferencesStore.state
+
+    private val _syncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
+    val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
+
+    val bluetoothPeers: StateFlow<List<NearbyBluetoothPeer>> =
+        repository.bluetoothSyncManager.peers
+
+    val isBluetoothHosting: StateFlow<Boolean> =
+        repository.bluetoothSyncManager.isHosting
+
+    val isBluetoothDiscovering: StateFlow<Boolean> =
+        repository.bluetoothSyncManager.isDiscovering
+
+    private var bluetoothHostJob: Job? = null
+
+    fun observeTripDetail(tripId: String): Flow<TripDetailState> =
+        combine(
+            repository.observeTrip(tripId),
+            repository.observeParticipants(tripId),
+            repository.observeExpenses(tripId)
+        ) { trip, participants, expenses ->
+            TripDetailState(
+                trip = trip,
+                participants = participants,
+                expenses = expenses,
+                summary = BalanceCalculator.computeTripSummary(participants, expenses)
+            )
+        }
+
+    fun createTrip(
+        name: String,
+        destination: String,
+        currencyCode: String,
+        friendNames: List<String>,
+        onCreated: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val trip = repository.createTrip(name, destination, currencyCode, friendNames)
+            onCreated(trip.id)
+            if (preferences.value.autoInternetSync) {
+                launch { repository.syncTripOverInternet(trip.id) }
+            }
+        }
+    }
+
+    fun joinTripByCode(
+        code: String,
+        onResult: (Result<Trip>) -> Unit
+    ) {
+        viewModelScope.launch {
+            _syncStatus.value = SyncStatus.InProgress(
+                SyncTransport.INTERNET,
+                "Buscando viagem criptografada..."
+            )
+            val result = repository.joinTripByInternetCode(code)
+            result.fold(
+                onSuccess = { trip ->
+                    _syncStatus.value = SyncStatus.Success(
+                        SyncTransport.INTERNET,
+                        "Viagem \"${trip.name}\" sincronizada!",
+                        System.currentTimeMillis()
+                    )
+                },
+                onFailure = { err ->
+                    _syncStatus.value = SyncStatus.Error(
+                        SyncTransport.INTERNET,
+                        err.message ?: "Não foi possível entrar na viagem."
+                    )
+                }
+            )
+            onResult(result)
+        }
+    }
+
+    fun deleteTrip(tripId: String, onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.deleteTrip(tripId)
+            onDeleted()
+        }
+    }
+
+    fun saveExpense(
+        tripId: String,
+        expenseId: String?,
+        title: String,
+        amountCents: Long,
+        category: ExpenseCategory,
+        visibility: ExpenseVisibility,
+        paidByParticipantId: String,
+        splitParticipantIds: List<String>,
+        notes: String,
+        spentAt: Long
+    ) {
+        viewModelScope.launch {
+            repository.saveExpense(
+                tripId = tripId,
+                expenseId = expenseId,
+                title = title,
+                amountCents = amountCents,
+                category = category,
+                visibility = visibility,
+                paidByParticipantId = paidByParticipantId,
+                splitParticipantIds = splitParticipantIds,
+                notes = notes,
+                spentAt = spentAt
+            )
+            // Only shared expenses trigger automatic internet sync
+            if (visibility == ExpenseVisibility.SHARED && preferences.value.autoInternetSync) {
+                launch { repository.syncTripOverInternet(tripId) }
+            }
+        }
+    }
+
+    fun deleteExpense(tripId: String, expenseId: String, wasShared: Boolean) {
+        viewModelScope.launch {
+            repository.deleteExpense(tripId, expenseId)
+            if (wasShared && preferences.value.autoInternetSync) {
+                launch { repository.syncTripOverInternet(tripId) }
+            }
+        }
+    }
+
+    fun addParticipant(tripId: String, name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repository.addParticipant(tripId, name)
+            if (preferences.value.autoInternetSync) {
+                launch { repository.syncTripOverInternet(tripId) }
+            }
+        }
+    }
+
+    fun removeParticipant(tripId: String, participantId: String) {
+        viewModelScope.launch {
+            repository.removeParticipant(tripId, participantId)
+            if (preferences.value.autoInternetSync) {
+                launch { repository.syncTripOverInternet(tripId) }
+            }
+        }
+    }
+
+    fun setCurrentUser(tripId: String, participantId: String) {
+        viewModelScope.launch {
+            repository.setCurrentUser(tripId, participantId)
+        }
+    }
+
+    fun syncOverInternet(tripId: String) {
+        viewModelScope.launch {
+            _syncStatus.value = SyncStatus.InProgress(
+                SyncTransport.INTERNET,
+                "Sincronizando gastos compartilhados..."
+            )
+            val result = repository.syncTripOverInternet(tripId)
+            _syncStatus.value = result.fold(
+                onSuccess = { stats ->
+                    SyncStatus.Success(
+                        SyncTransport.INTERNET,
+                        "Internet (E2EE): ${stats.summaryPt()}",
+                        System.currentTimeMillis()
+                    )
+                },
+                onFailure = { err ->
+                    SyncStatus.Error(
+                        SyncTransport.INTERNET,
+                        err.message ?: "Falha ao sincronizar via Internet."
+                    )
+                }
+            )
+        }
+    }
+
+    fun isBluetoothAvailable(): Boolean = repository.bluetoothSyncManager.isBluetoothAvailable()
+    fun isBluetoothEnabled(): Boolean = repository.bluetoothSyncManager.isBluetoothEnabled()
+
+    fun refreshBluetoothPeers() {
+        repository.bluetoothSyncManager.refreshPairedDevices()
+    }
+
+    fun startBluetoothDiscovery() {
+        repository.bluetoothSyncManager.startDiscovery()
+    }
+
+    fun stopBluetoothDiscovery() {
+        repository.bluetoothSyncManager.stopDiscovery()
+    }
+
+    fun startBluetoothHost(onTripMerged: (String) -> Unit = {}) {
+        bluetoothHostJob?.cancel()
+        bluetoothHostJob = viewModelScope.launch {
+            _syncStatus.value = SyncStatus.InProgress(
+                SyncTransport.BLUETOOTH,
+                "Aguardando conexão de um amigo via Bluetooth..."
+            )
+            val result = repository.hostBluetoothSync()
+            _syncStatus.value = result.fold(
+                onSuccess = { (tripId, stats) ->
+                    if (tripId.isNotBlank()) onTripMerged(tripId)
+                    SyncStatus.Success(
+                        SyncTransport.BLUETOOTH,
+                        "Bluetooth: ${stats.summaryPt()}",
+                        System.currentTimeMillis()
+                    )
+                },
+                onFailure = { err ->
+                    SyncStatus.Error(
+                        SyncTransport.BLUETOOTH,
+                        err.message ?: "Falha ao receber via Bluetooth."
+                    )
+                }
+            )
+        }
+    }
+
+    fun stopBluetoothHost() {
+        repository.bluetoothSyncManager.stopHosting()
+        bluetoothHostJob?.cancel()
+        if (_syncStatus.value is SyncStatus.InProgress) {
+            _syncStatus.value = SyncStatus.Idle
+        }
+    }
+
+    fun connectAndSyncBluetooth(tripId: String, peer: NearbyBluetoothPeer) {
+        viewModelScope.launch {
+            _syncStatus.value = SyncStatus.InProgress(
+                SyncTransport.BLUETOOTH,
+                "Conectando a ${peer.name}..."
+            )
+            val result = repository.connectAndSyncBluetooth(tripId, peer.address)
+            _syncStatus.value = result.fold(
+                onSuccess = { stats ->
+                    SyncStatus.Success(
+                        SyncTransport.BLUETOOTH,
+                        "Bluetooth (${peer.name}): ${stats.summaryPt()}",
+                        System.currentTimeMillis()
+                    )
+                },
+                onFailure = { err ->
+                    SyncStatus.Error(
+                        SyncTransport.BLUETOOTH,
+                        err.message ?: "Não foi possível conectar a ${peer.name}. Verifique se o amigo está em \"Aguardar amigo\"."
+                    )
+                }
+            )
+        }
+    }
+
+    fun clearSyncStatus() {
+        _syncStatus.value = SyncStatus.Idle
+    }
+
+    fun setUserDisplayName(name: String) = preferencesStore.setUserDisplayName(name)
+    fun setThemeMode(mode: ThemeMode) = preferencesStore.setThemeMode(mode)
+    fun setRelayServerUrl(url: String) = preferencesStore.setRelayServerUrl(url)
+    fun setAutoInternetSync(enabled: Boolean) = preferencesStore.setAutoInternetSync(enabled)
+
+    override fun onCleared() {
+        super.onCleared()
+        repository.bluetoothSyncManager.stopHosting()
+        repository.bluetoothSyncManager.stopDiscovery()
+    }
+
+    companion object {
+        fun factory(container: AppContainer): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    RumoViewModel(container.tripRepository, container.preferencesStore) as T
+            }
+    }
+}

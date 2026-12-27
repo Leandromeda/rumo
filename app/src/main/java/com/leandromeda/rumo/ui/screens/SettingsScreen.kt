@@ -1,0 +1,202 @@
+package com.leandromeda.rumo.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.leandromeda.rumo.BuildConfig
+import com.leandromeda.rumo.data.local.AppPreferences
+import com.leandromeda.rumo.domain.model.ThemeMode
+import com.leandromeda.rumo.ui.components.MinimalCard
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    preferences: AppPreferences,
+    onBack: () -> Unit,
+    onSaveDisplayName: (String) -> Unit,
+    onSelectTheme: (ThemeMode) -> Unit,
+    onSaveRelayUrl: (String) -> Unit,
+    onToggleAutoSync: (Boolean) -> Unit
+) {
+    var nameInput by remember(preferences.userDisplayName) {
+        mutableStateOf(preferences.userDisplayName)
+    }
+    var relayInput by remember(preferences.relayServerUrl) {
+        mutableStateOf(preferences.relayServerUrl)
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Voltar")
+                    }
+                },
+                title = { Text("Ajustes", style = MaterialTheme.typography.titleMedium) }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                MinimalCard {
+                    Text("Seu perfil", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Nome usado como padrão quando você cria novas viagens.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("Seu nome") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = { onSaveDisplayName(nameInput) },
+                        enabled = nameInput.isNotBlank() && nameInput.trim() != preferences.userDisplayName,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Salvar nome")
+                    }
+                }
+            }
+
+            item {
+                MinimalCard {
+                    Text("Aparência", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        ThemeMode.entries.forEachIndexed { idx, mode ->
+                            SegmentedButton(
+                                selected = preferences.themeMode == mode,
+                                onClick = { onSelectTheme(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = idx,
+                                    count = ThemeMode.entries.size
+                                )
+                            ) {
+                                Text(mode.labelPt)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                MinimalCard {
+                    Text("Sincronização via Internet", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Envio automático", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Sincroniza gastos compartilhados automaticamente ao salvar",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.autoInternetSync,
+                            onCheckedChange = onToggleAutoSync
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = relayInput,
+                        onValueChange = { relayInput = it },
+                        label = { Text("Servidor Relay HTTPS (ntfy compatível)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onSaveRelayUrl(relayInput) },
+                            enabled = relayInput.trim().startsWith("https://") &&
+                                relayInput.trim().trimEnd('/') != preferences.relayServerUrl,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Aplicar servidor")
+                        }
+                        if (preferences.relayServerUrl != AppPreferences.DEFAULT_RELAY_URL) {
+                            TextButton(
+                                onClick = {
+                                    relayInput = AppPreferences.DEFAULT_RELAY_URL
+                                    onSaveRelayUrl(AppPreferences.DEFAULT_RELAY_URL)
+                                }
+                            ) {
+                                Text("Restaurar padrão")
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                MinimalCard {
+                    Text("Sobre o Rumo", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Versão ${BuildConfig.VERSION_NAME} · Offline-first com criptografia ponta a ponta AES-256-GCM para gastos compartilhados e isolamento local para gastos particulares.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}

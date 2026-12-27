@@ -1,0 +1,86 @@
+package com.leandromeda.rumo.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface RumoDao {
+
+    @Query("SELECT * FROM trips ORDER BY updatedAt DESC")
+    fun observeTrips(): Flow<List<TripEntity>>
+
+    @Query("SELECT * FROM trips WHERE id = :tripId LIMIT 1")
+    fun observeTrip(tripId: String): Flow<TripEntity?>
+
+    @Query("SELECT * FROM trips WHERE id = :tripId LIMIT 1")
+    suspend fun getTripById(tripId: String): TripEntity?
+
+    @Query("SELECT * FROM trips WHERE syncCode = :syncCode LIMIT 1")
+    suspend fun getTripBySyncCode(syncCode: String): TripEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTrip(trip: TripEntity)
+
+    @Query("DELETE FROM trips WHERE id = :tripId")
+    suspend fun deleteTripById(tripId: String)
+
+    @Query("UPDATE trips SET lastSyncedAt = :timestamp, lastSyncTransport = :transport WHERE id = :tripId")
+    suspend fun updateTripSyncMeta(tripId: String, timestamp: Long, transport: String)
+
+    // Participants
+    @Query("SELECT * FROM participants WHERE tripId = :tripId ORDER BY isCurrentUser DESC, name ASC")
+    fun observeParticipants(tripId: String): Flow<List<ParticipantEntity>>
+
+    @Query("SELECT * FROM participants WHERE tripId = :tripId")
+    suspend fun getParticipantsForTrip(tripId: String): List<ParticipantEntity>
+
+    @Query("SELECT * FROM participants")
+    fun observeAllParticipants(): Flow<List<ParticipantEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertParticipant(participant: ParticipantEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertParticipants(participants: List<ParticipantEntity>)
+
+    @Query("UPDATE participants SET isCurrentUser = CASE WHEN id = :participantId THEN 1 ELSE 0 END WHERE tripId = :tripId")
+    suspend fun setCurrentUserForTrip(tripId: String, participantId: String)
+
+    // Expenses & Splits
+    @Transaction
+    @Query("SELECT * FROM expenses WHERE tripId = :tripId ORDER BY spentAt DESC, updatedAt DESC")
+    fun observeExpensesWithSplits(tripId: String): Flow<List<ExpenseWithSplits>>
+
+    @Transaction
+    @Query("SELECT * FROM expenses WHERE tripId = :tripId")
+    suspend fun getExpensesWithSplitsForTrip(tripId: String): List<ExpenseWithSplits>
+
+    @Query("SELECT * FROM expenses")
+    fun observeAllExpenses(): Flow<List<ExpenseEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertExpense(expense: ExpenseEntity)
+
+    @Query("DELETE FROM expense_splits WHERE expenseId = :expenseId")
+    suspend fun deleteSplitsForExpense(expenseId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSplits(splits: List<ExpenseSplitEntity>)
+
+    @Transaction
+    suspend fun saveExpenseWithSplits(expense: ExpenseEntity, splitParticipantIds: List<String>) {
+        upsertExpense(expense)
+        deleteSplitsForExpense(expense.id)
+        if (splitParticipantIds.isNotEmpty()) {
+            insertSplits(
+                splitParticipantIds.distinct().map { pid ->
+                    ExpenseSplitEntity(expenseId = expense.id, participantId = pid)
+                }
+            )
+        }
+    }
+}

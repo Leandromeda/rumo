@@ -1,0 +1,155 @@
+package com.leandromeda.rumo.domain.logic
+
+import com.leandromeda.rumo.domain.model.Expense
+import com.leandromeda.rumo.domain.model.ExpenseVisibility
+import com.leandromeda.rumo.domain.model.Participant
+import com.leandromeda.rumo.domain.model.ParticipantBalance
+import com.leandromeda.rumo.domain.model.SettlementTransfer
+import com.leandromeda.rumo.domain.model.TripFinancialSummary
+import kotlin.math.min
+
+/**
+ * Pure financial calculation engine for Rumo.
+ * - Handles exact integer cent splitting without rounding drift.
+ * - Strictly separates SHARED expenses (group balances & settlements) from
+ *   PRIVATE expenses (individual tracking only).
+ * - Simplifies group debts into the minimum set of transfers.
+ */
+object BalanceCalculator {
+
+    /**
+     * Splits [amountCents] evenly across [participantIds] deterministically so
+     * every device arrives at identical per-person cents even when not divisible.
+     */
+    fun splitAmountEvenly(amountCents: Long, participantIds: List<String>): Map<String, Long> {
+        val uniqueSorted = participantIds.distinct().sorted()
+        if (uniqueSorted.isEmpty() || amountCents <= 0L) return emptyMap()
+
+        val count = uniqueSorted.size
+        val baseShare = amountCents / count
+        val remainder = (amountCents % count).toInt()
+
+        return buildMap(count) {
+            uniqueSorted.forEachIndexed { index, participantId ->
+                put(participantId, baseShare + if (index < remainder) 1L else 0L)
+            }
+        }
+    }
+
+    fun computeTripSummary(
+        participants: List<Participant>,
+        expenses: List<Expense>
+    ): TripFinancialSummary {
+        val activeParticipants = participants.filterNot { it.deleted }
+        val activeExpenses = expenses.filterNot { it.deleted }
+
+        val sharedExpenses = activeExpenses.filter { it.visibility == ExpenseVisibility.SHARED }
+        val privateExpenses = activeExpenses.filter { it.visibility == ExpenseVisibility.PRIVATE }
+
+        val sharedTotalCents = sharedExpenses.sumOf { it.amountCents }
+        val privateTotalCents = privateExpenses.sumOf { it.amountCents }
+
+        val paidByMap = mutableMapOf<String, Long>()
+        val shareByMap = mutableMapOf<String, Long>()
+        activeParticipants.forEach {
+            paidByMap[it.id] = 0L
+            shareByMap[it.id] = 0L
+        }
+
+        val activeIds = activeParticipants.map { it.id }.toSet()
+
+        for (expense in sharedExpenses) {
+            if (expense.paidByParticipantId in activeIds) {
+                paidByMap[expense.paidByParticipantId] =
+                    (paidByMap[expense.paidByParticipantId] ?: 0L) + expense.amountCents
+            }
+
+            val validSplitTargets = expense.splitParticipantIds
+                .filter { it in activeIds }
+                .ifEmpty {
+                    // Fallback to all active participants if split list was empty
+                    activeParticipants.map { it.id }
+                }
+
+            val splitMap = splitAmountEvenly(expense.amountCents, validSplitTargets)
+            splitMap.forEach { (pid, share) ->
+                shareByMap[pid] = (shareByMap[pid] ?: 0L) + share
+            }
+        }
+
+        val balances = activeParticipants.map { participant ->
+            ParticipantBalance(
+                participant = participant,
+                paidCents = paidByMap[participant.id] ?: 0L,
+                shareCents = shareByMap[participant.id] ?: 0L
+            )
+        }.sortedByDescending { it.netCents }
+
+        val currentUser = activeParticipants.firstOrNull { it.isCurrentUser }
+            ?: activeParticipants.firstOrNull()
+        val currentUserBalance = balances.firstOrNull { it.participant.id == currentUser?.id }
+
+        val mySharedPaidCents = currentUserBalance?.paidCents ?: 0L
+        val mySharedQuotaCents = currentUserBalance?.shareCents ?: 0L
+        val myNetBalanceCents = currentUserBalance?.netCents ?: 0L
+        val myTotalTripCostCents = mySharedQuotaCents + privateTotalCents
+
+        val settlements = simplifyDebts(balances)
+
+        return TripFinancialSummary(
+            sharedTotalCents = sharedTotalCents,
+            privateTotalCents = privateTotalCents,
+            mySharedPaidCents = mySharedPaidCents,
+            mySharedQuotaCents = mySharedQuotaCents,
+            myTotalTripCostCents = myTotalTripCostCents,
+            myNetBalanceCents = myNetBalanceCents,
+            participantBalances = balances,
+            settlements = settlements
+        )
+    }
+
+    /**
+     * Greedy min-cash-flow debt simplification: pairs largest debtor with largest creditor.
+     */
+    fun simplifyDebts(balances: List<ParticipantBalance>): List<SettlementTransfer> {
+        data class MutableAccount(val participant: Participant, var cents: Long)
+
+        val creditors = balances
+            .filter { it.netCents > 0L }
+            .map { MutableAccount(it.participant, it.netCents) }
+            .sortedByDescending { it.cents }
+            .toMutableList()
+
+        val debtors = balances
+            .filter { it.netCents < 0L }
+            .map { MutableAccount(it.participant, -it.netCents) }
+            .sortedByDescending { it.cents }
+            .toMutableList()
+
+        val transfers = mutableListOf<SettlementTransfer>()
+        var cIdx = 0
+        var dIdx = 0
+
+        while (cIdx < creditors.size && dIdx < debtors.size) {
+            val creditor = creditors[cIdx]
+            val debtor = debtors[dIdx]
+            val settled = min(creditor.cents, debtor.cents)
+
+            if (settled > 0L) {
+                transfers += SettlementTransfer(
+                    from = debtor.participant,
+                    to = creditor.participant,
+                    amountCents = settled
+                )
+            }
+
+            creditor.cents -= settled
+            debtor.cents -= settled
+
+            if (creditor.cents == 0L) cIdx++
+            if (debtor.cents == 0L) dIdx++
+        }
+
+        return transfers
+    }
+}

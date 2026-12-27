@@ -1,0 +1,453 @@
+package com.leandromeda.rumo.data.repository
+
+import com.leandromeda.rumo.data.local.ExpenseEntity
+import com.leandromeda.rumo.data.local.ExpenseWithSplits
+import com.leandromeda.rumo.data.local.ParticipantEntity
+import com.leandromeda.rumo.data.local.PreferencesStore
+import com.leandromeda.rumo.data.local.RumoDao
+import com.leandromeda.rumo.data.local.TripEntity
+import com.leandromeda.rumo.domain.model.Expense
+import com.leandromeda.rumo.domain.model.ExpenseCategory
+import com.leandromeda.rumo.domain.model.ExpenseVisibility
+import com.leandromeda.rumo.domain.model.Participant
+import com.leandromeda.rumo.domain.model.SyncTransport
+import com.leandromeda.rumo.domain.model.Trip
+import com.leandromeda.rumo.domain.model.TripOverview
+import com.leandromeda.rumo.sync.BluetoothSyncManager
+import com.leandromeda.rumo.sync.InternetSyncClient
+import com.leandromeda.rumo.sync.MergeStats
+import com.leandromeda.rumo.sync.SyncCrypto
+import com.leandromeda.rumo.sync.SyncTripPayload
+import com.leandromeda.rumo.sync.TripSyncEngine
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import java.util.UUID
+
+class TripRepository(
+    private val dao: RumoDao,
+    private val preferencesStore: PreferencesStore,
+    private val internetSyncClient: InternetSyncClient,
+    val bluetoothSyncManager: BluetoothSyncManager
+) {
+    fun observeTripOverviews(): Flow<List<TripOverview>> =
+        combine(
+            dao.observeTrips(),
+            dao.observeAllParticipants(),
+            dao.observeAllExpenses()
+        ) { trips, participants, expenses ->
+            val participantsByTrip = participants.filterNot { it.deleted }.groupBy { it.tripId }
+            val expensesByTrip = expenses.filterNot { it.deleted }.groupBy { it.tripId }
+
+            trips.map { tripEntity ->
+                val tripExpenses = expensesByTrip[tripEntity.id].orEmpty()
+                val shared = tripExpenses.filter { it.visibility == ExpenseVisibility.SHARED.name }
+                val priv = tripExpenses.filter { it.visibility == ExpenseVisibility.PRIVATE.name }
+                TripOverview(
+                    trip = tripEntity.toDomain(),
+                    participantCount = participantsByTrip[tripEntity.id]?.size ?: 0,
+                    sharedExpenseCount = shared.size,
+                    privateExpenseCount = priv.size,
+                    sharedTotalCents = shared.sumOf { it.amountCents },
+                    privateTotalCents = priv.sumOf { it.amountCents }
+                )
+            }
+        }
+
+    fun observeTrip(tripId: String): Flow<Trip?> =
+        dao.observeTrip(tripId).map { it?.toDomain() }
+
+    fun observeParticipants(tripId: String): Flow<List<Participant>> =
+        dao.observeParticipants(tripId).map { list ->
+            list.map { it.toDomain() }.filterNot { it.deleted }
+        }
+
+    fun observeExpenses(tripId: String): Flow<List<Expense>> =
+        dao.observeExpensesWithSplits(tripId).map { list ->
+            list.map { it.toDomain() }.filterNot { it.deleted }
+        }
+
+    suspend fun createTrip(
+        name: String,
+        destination: String,
+        currencyCode: String,
+        friendNames: List<String>
+    ): Trip {
+        val now = System.currentTimeMillis()
+        val tripId = UUID.randomUUID().toString()
+        val syncCode = SyncCrypto.generateSyncCode()
+
+        val trip = TripEntity(
+            id = tripId,
+            name = name.trim(),
+            destination = destination.trim(),
+            currencyCode = currencyCode.ifBlank { "BRL" },
+            syncCode = syncCode,
+            createdAt = now,
+            updatedAt = now
+        )
+        dao.upsertTrip(trip)
+
+        val selfName = preferencesStore.state.value.userDisplayName.ifBlank { "Eu" }
+        val participants = buildList {
+            add(
+                ParticipantEntity(
+                    id = UUID.randomUUID().toString(),
+                    tripId = tripId,
+                    name = selfName,
+                    colorIndex = 0,
+                    isCurrentUser = true,
+                    updatedAt = now
+                )
+            )
+            friendNames
+                .map { it.trim() }
+                .filter { it.isNotBlank() && !it.equals(selfName, ignoreCase = true) }
+                .distinctBy { it.lowercase() }
+                .forEachIndexed { idx, friendName ->
+                    add(
+                        ParticipantEntity(
+                            id = UUID.randomUUID().toString(),
+                            tripId = tripId,
+                            name = friendName,
+                            colorIndex = (idx + 1) % 8,
+                            isCurrentUser = false,
+                            updatedAt = now
+                        )
+                    )
+                }
+        }
+        dao.upsertParticipants(participants)
+        return trip.toDomain()
+    }
+
+    suspend fun deleteTrip(tripId: String) {
+        dao.deleteTripById(tripId)
+    }
+
+    suspend fun addParticipant(tripId: String, name: String): Participant {
+        val existing = dao.getParticipantsForTrip(tripId)
+        val now = System.currentTimeMillis()
+        val entity = ParticipantEntity(
+            id = UUID.randomUUID().toString(),
+            tripId = tripId,
+            name = name.trim(),
+            colorIndex = existing.size % 8,
+            isCurrentUser = existing.none { !it.deleted && it.isCurrentUser },
+            updatedAt = now
+        )
+        dao.upsertParticipant(entity)
+        touchTrip(tripId, now)
+        return entity.toDomain()
+    }
+
+    suspend fun removeParticipant(tripId: String, participantId: String) {
+        val existing = dao.getParticipantsForTrip(tripId).firstOrNull { it.id == participantId } ?: return
+        val now = System.currentTimeMillis()
+        dao.upsertParticipant(existing.copy(deleted = true, updatedAt = now))
+        touchTrip(tripId, now)
+    }
+
+    suspend fun setCurrentUser(tripId: String, participantId: String) {
+        dao.setCurrentUserForTrip(tripId, participantId)
+    }
+
+    suspend fun saveExpense(
+        tripId: String,
+        expenseId: String?,
+        title: String,
+        amountCents: Long,
+        category: ExpenseCategory,
+        visibility: ExpenseVisibility,
+        paidByParticipantId: String,
+        splitParticipantIds: List<String>,
+        notes: String,
+        spentAt: Long
+    ): Expense {
+        val now = System.currentTimeMillis()
+        val id = expenseId ?: UUID.randomUUID().toString()
+        val finalSplitIds = if (visibility == ExpenseVisibility.SHARED) {
+            splitParticipantIds.distinct().ifEmpty { listOf(paidByParticipantId) }
+        } else {
+            emptyList()
+        }
+
+        val entity = ExpenseEntity(
+            id = id,
+            tripId = tripId,
+            title = title.trim(),
+            amountCents = amountCents,
+            category = category.name,
+            visibility = visibility.name,
+            paidByParticipantId = paidByParticipantId,
+            notes = notes.trim(),
+            spentAt = spentAt,
+            updatedAt = now,
+            deleted = false
+        )
+        dao.saveExpenseWithSplits(entity, finalSplitIds)
+        if (visibility == ExpenseVisibility.SHARED) {
+            touchTrip(tripId, now)
+        }
+        return Expense(
+            id = id,
+            tripId = tripId,
+            title = entity.title,
+            amountCents = amountCents,
+            category = category,
+            visibility = visibility,
+            paidByParticipantId = paidByParticipantId,
+            splitParticipantIds = finalSplitIds,
+            notes = entity.notes,
+            spentAt = spentAt,
+            updatedAt = now
+        )
+    }
+
+    suspend fun deleteExpense(tripId: String, expenseId: String) {
+        val existing = dao.getExpensesWithSplitsForTrip(tripId)
+            .firstOrNull { it.expense.id == expenseId } ?: return
+        val now = System.currentTimeMillis()
+        dao.upsertExpense(existing.expense.copy(deleted = true, updatedAt = now))
+        if (existing.expense.visibility == ExpenseVisibility.SHARED.name) {
+            touchTrip(tripId, now)
+        }
+    }
+
+    /**
+     * Joins an existing shared trip over Internet using its Room Sync Code.
+     * Pulls encrypted snapshots, merges them locally, and returns the synced [Trip].
+     */
+    suspend fun joinTripByInternetCode(rawSyncCode: String): Result<Trip> {
+        val code = SyncCrypto.normalizeSyncCode(rawSyncCode)
+        if (code.length < 6) {
+            return Result.failure(IllegalArgumentException("Código de viagem inválido."))
+        }
+
+        val relayUrl = preferencesStore.state.value.relayServerUrl
+        val pullResult = internetSyncClient.pullPayloads(relayUrl, code)
+        val payloads = pullResult.getOrElse { return Result.failure(it) }
+        if (payloads.isEmpty()) {
+            return Result.failure(
+                IllegalStateException(
+                    "Nenhuma viagem encontrada para esse código ainda. Peça para um amigo tocar em \"Sincronizar via Internet\" primeiro."
+                )
+            )
+        }
+
+        var tripId: String? = null
+        for (payload in payloads) {
+            tripId = applyIncomingPayload(payload, SyncTransport.INTERNET).first
+        }
+
+        val joined = tripId?.let { dao.getTripById(it)?.toDomain() }
+            ?: return Result.failure(IllegalStateException("Não foi possível carregar os dados da viagem."))
+
+        // If current user name isn't in the trip yet, keep clean state — user can pick or add themselves
+        return Result.success(joined)
+    }
+
+    /**
+     * Full two-way Internet E2EE sync: pulls any updates from friends, merges CRDT state locally,
+     * and pushes the updated shared snapshot back to the encrypted relay.
+     */
+    suspend fun syncTripOverInternet(tripId: String): Result<MergeStats> {
+        val tripEntity = dao.getTripById(tripId)
+            ?: return Result.failure(IllegalStateException("Viagem não encontrada."))
+        val relayUrl = preferencesStore.state.value.relayServerUrl
+
+        // 1. Pull remote encrypted snapshots (if any)
+        val pulled = internetSyncClient.pullPayloads(relayUrl, tripEntity.syncCode)
+            .getOrElse { return Result.failure(it) }
+
+        var addedExp = 0
+        var updatedExp = 0
+        var addedPart = 0
+        var metaUpdated = false
+
+        for (payload in pulled) {
+            if (payload.tripId == tripId || SyncCrypto.normalizeSyncCode(payload.syncCode) == SyncCrypto.normalizeSyncCode(tripEntity.syncCode)) {
+                val (_, stats) = applyIncomingPayload(payload, SyncTransport.INTERNET)
+                addedExp += stats.addedExpenses
+                updatedExp += stats.updatedExpenses
+                addedPart += stats.addedParticipants
+                metaUpdated = metaUpdated || stats.tripMetadataUpdated
+            }
+        }
+
+        // 2. Push latest merged shared-only snapshot back to relay
+        val outgoing = buildOutgoingPayloadForTrip(tripId)
+            ?: return Result.failure(IllegalStateException("Falha ao montar pacote da viagem."))
+        internetSyncClient.pushPayload(relayUrl, outgoing.syncCode, outgoing)
+            .getOrElse { return Result.failure(it) }
+
+        val now = System.currentTimeMillis()
+        dao.updateTripSyncMeta(tripId, now, SyncTransport.INTERNET.name)
+
+        return Result.success(
+            MergeStats(
+                addedExpenses = addedExp,
+                updatedExpenses = updatedExp,
+                addedParticipants = addedPart,
+                tripMetadataUpdated = metaUpdated
+            )
+        )
+    }
+
+    /**
+     * Hosts a Bluetooth RFCOMM session. When a friend connects, merges their shared trip
+     * and immediately sends back the combined merged state.
+     */
+    suspend fun hostBluetoothSync(): Result<Pair<String, MergeStats>> {
+        var mergedTripId = ""
+        var mergeStats = MergeStats(0, 0, 0, false)
+
+        val result = bluetoothSyncManager.hostSingleSyncSession { incomingPayload ->
+            val (tId, stats) = applyIncomingPayload(incomingPayload, SyncTransport.BLUETOOTH)
+            mergedTripId = tId
+            mergeStats = stats
+            buildOutgoingPayloadForTrip(tId) ?: incomingPayload
+        }
+
+        return result.map { mergedTripId to mergeStats }
+    }
+
+    /**
+     * Connects over Bluetooth RFCOMM to a friend's phone hosting Rumo,
+     * sends this trip's shared data, and merges the friend's reply.
+     */
+    suspend fun connectAndSyncBluetooth(
+        tripId: String,
+        deviceAddress: String
+    ): Result<MergeStats> {
+        val outgoing = buildOutgoingPayloadForTrip(tripId)
+            ?: return Result.failure(IllegalStateException("Viagem não encontrada."))
+
+        val replyResult = bluetoothSyncManager.connectAndSync(deviceAddress, outgoing)
+        val replyPayload = replyResult.getOrElse { return Result.failure(it) }
+
+        val (_, stats) = applyIncomingPayload(replyPayload, SyncTransport.BLUETOOTH)
+        return Result.success(stats)
+    }
+
+    private suspend fun buildOutgoingPayloadForTrip(tripId: String): SyncTripPayload? {
+        val trip = dao.getTripById(tripId)?.toDomain() ?: return null
+        val participants = dao.getParticipantsForTrip(tripId).map { it.toDomain() }
+        val expenses = dao.getExpensesWithSplitsForTrip(tripId).map { it.toDomain() }
+        return TripSyncEngine.buildOutgoingPayload(trip, participants, expenses)
+    }
+
+    private suspend fun applyIncomingPayload(
+        payload: SyncTripPayload,
+        transport: SyncTransport
+    ): Pair<String, MergeStats> {
+        val localTrip = (dao.getTripById(payload.tripId) ?: dao.getTripBySyncCode(payload.syncCode))
+            ?.toDomain()
+        val targetTripId = localTrip?.id ?: payload.tripId
+        val normalizedIncoming = if (payload.tripId == targetTripId) payload else payload.copy(tripId = targetTripId)
+
+        val localParticipants = dao.getParticipantsForTrip(targetTripId).map { it.toDomain() }
+        val localExpenses = dao.getExpensesWithSplitsForTrip(targetTripId).map { it.toDomain() }
+
+        val outcome = TripSyncEngine.merge(
+            localTrip = localTrip,
+            localParticipants = localParticipants,
+            localExpenses = localExpenses,
+            incoming = normalizedIncoming,
+            preferredUserName = preferencesStore.state.value.userDisplayName
+        )
+
+        val now = System.currentTimeMillis()
+        dao.upsertTrip(
+            TripEntity(
+                id = outcome.mergedTrip.id,
+                name = outcome.mergedTrip.name,
+                destination = outcome.mergedTrip.destination,
+                currencyCode = outcome.mergedTrip.currencyCode,
+                syncCode = outcome.mergedTrip.syncCode,
+                createdAt = outcome.mergedTrip.createdAt,
+                updatedAt = outcome.mergedTrip.updatedAt,
+                lastSyncedAt = now,
+                lastSyncTransport = transport.name
+            )
+        )
+
+        dao.upsertParticipants(
+            outcome.mergedParticipants.map { p ->
+                ParticipantEntity(
+                    id = p.id,
+                    tripId = outcome.mergedTrip.id,
+                    name = p.name,
+                    colorIndex = p.colorIndex,
+                    isCurrentUser = p.isCurrentUser,
+                    updatedAt = p.updatedAt,
+                    deleted = p.deleted
+                )
+            }
+        )
+
+        for (expense in outcome.mergedSharedExpenses) {
+            dao.saveExpenseWithSplits(
+                ExpenseEntity(
+                    id = expense.id,
+                    tripId = outcome.mergedTrip.id,
+                    title = expense.title,
+                    amountCents = expense.amountCents,
+                    category = expense.category.name,
+                    visibility = ExpenseVisibility.SHARED.name,
+                    paidByParticipantId = expense.paidByParticipantId,
+                    notes = expense.notes,
+                    spentAt = expense.spentAt,
+                    updatedAt = expense.updatedAt,
+                    deleted = expense.deleted
+                ),
+                expense.splitParticipantIds
+            )
+        }
+
+        return outcome.mergedTrip.id to outcome.stats
+    }
+
+    private suspend fun touchTrip(tripId: String, now: Long) {
+        val current = dao.getTripById(tripId) ?: return
+        dao.upsertTrip(current.copy(updatedAt = now))
+    }
+
+    private fun TripEntity.toDomain() = Trip(
+        id = id,
+        name = name,
+        destination = destination,
+        currencyCode = currencyCode,
+        syncCode = syncCode,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        lastSyncedAt = lastSyncedAt,
+        lastSyncTransport = lastSyncTransport?.let { runCatching { SyncTransport.valueOf(it) }.getOrNull() }
+    )
+
+    private fun ParticipantEntity.toDomain() = Participant(
+        id = id,
+        tripId = tripId,
+        name = name,
+        colorIndex = colorIndex,
+        isCurrentUser = isCurrentUser,
+        updatedAt = updatedAt,
+        deleted = deleted
+    )
+
+    private fun ExpenseWithSplits.toDomain() = Expense(
+        id = expense.id,
+        tripId = expense.tripId,
+        title = expense.title,
+        amountCents = expense.amountCents,
+        category = ExpenseCategory.fromNameOrDefault(expense.category),
+        visibility = runCatching { ExpenseVisibility.valueOf(expense.visibility) }
+            .getOrDefault(ExpenseVisibility.SHARED),
+        paidByParticipantId = expense.paidByParticipantId,
+        splitParticipantIds = splits.map { it.participantId },
+        notes = expense.notes,
+        spentAt = expense.spentAt,
+        updatedAt = expense.updatedAt,
+        deleted = expense.deleted
+    )
+}

@@ -1,0 +1,65 @@
+package com.leandromeda.rumo.data.local
+
+import android.content.Context
+import com.leandromeda.rumo.domain.model.ThemeMode
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class AppPreferences(
+    val userDisplayName: String = "Eu",
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val relayServerUrl: String = DEFAULT_RELAY_URL,
+    val autoInternetSync: Boolean = true
+) {
+    companion object {
+        const val DEFAULT_RELAY_URL = "https://ntfy.sh"
+    }
+}
+
+class PreferencesStore(context: Context) {
+    private val prefs = context.getSharedPreferences("rumo_prefs", Context.MODE_PRIVATE)
+
+    private val _state = MutableStateFlow(load())
+    val state: StateFlow<AppPreferences> = _state.asStateFlow()
+
+    private fun load(): AppPreferences = AppPreferences(
+        userDisplayName = prefs.getString(KEY_USER_NAME, "Eu").orEmpty().ifBlank { "Eu" },
+        themeMode = ThemeMode.fromNameOrDefault(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name).orEmpty()),
+        relayServerUrl = prefs.getString(KEY_RELAY_URL, AppPreferences.DEFAULT_RELAY_URL)
+            .orEmpty()
+            .trim()
+            .trimEnd('/')
+            .ifBlank { AppPreferences.DEFAULT_RELAY_URL },
+        autoInternetSync = prefs.getBoolean(KEY_AUTO_SYNC, true)
+    )
+
+    fun setUserDisplayName(name: String) {
+        val clean = name.trim().ifBlank { "Eu" }
+        prefs.edit().putString(KEY_USER_NAME, clean).apply()
+        _state.value = _state.value.copy(userDisplayName = clean)
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
+        _state.value = _state.value.copy(themeMode = mode)
+    }
+
+    fun setRelayServerUrl(url: String) {
+        val clean = url.trim().trimEnd('/').ifBlank { AppPreferences.DEFAULT_RELAY_URL }
+        prefs.edit().putString(KEY_RELAY_URL, clean).apply()
+        _state.value = _state.value.copy(relayServerUrl = clean)
+    }
+
+    fun setAutoInternetSync(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_SYNC, enabled).apply()
+        _state.value = _state.value.copy(autoInternetSync = enabled)
+    }
+
+    companion object {
+        private const val KEY_USER_NAME = "user_display_name"
+        private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_RELAY_URL = "relay_server_url"
+        private const val KEY_AUTO_SYNC = "auto_internet_sync"
+    }
+}

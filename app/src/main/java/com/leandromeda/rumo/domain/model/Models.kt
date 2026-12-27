@@ -1,0 +1,116 @@
+package com.leandromeda.rumo.domain.model
+
+enum class ExpenseVisibility {
+    SHARED,
+    PRIVATE
+}
+
+enum class ExpenseCategory(val labelPt: String) {
+    FOOD("Alimentação"),
+    LODGING("Hospedagem"),
+    TRANSPORT("Transporte"),
+    FUEL("Combustível"),
+    ACTIVITIES("Passeios"),
+    GROCERIES("Mercado"),
+    SHOPPING("Compras"),
+    OTHER("Outros");
+
+    companion object {
+        fun fromNameOrDefault(name: String): ExpenseCategory =
+            entries.firstOrNull { it.name == name } ?: OTHER
+    }
+}
+
+enum class SyncTransport(val labelPt: String) {
+    INTERNET("Internet"),
+    BLUETOOTH("Bluetooth")
+}
+
+enum class ThemeMode(val labelPt: String) {
+    SYSTEM("Sistema"),
+    LIGHT("Claro"),
+    DARK("Escuro");
+
+    companion object {
+        fun fromNameOrDefault(name: String): ThemeMode =
+            entries.firstOrNull { it.name == name } ?: SYSTEM
+    }
+}
+
+data class Trip(
+    val id: String,
+    val name: String,
+    val destination: String,
+    val currencyCode: String = "BRL",
+    val syncCode: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val lastSyncedAt: Long? = null,
+    val lastSyncTransport: SyncTransport? = null
+)
+
+data class Participant(
+    val id: String,
+    val tripId: String,
+    val name: String,
+    val colorIndex: Int,
+    val isCurrentUser: Boolean,
+    val updatedAt: Long,
+    val deleted: Boolean = false
+)
+
+data class Expense(
+    val id: String,
+    val tripId: String,
+    val title: String,
+    val amountCents: Long,
+    val category: ExpenseCategory,
+    val visibility: ExpenseVisibility = ExpenseVisibility.SHARED,
+    val paidByParticipantId: String,
+    val splitParticipantIds: List<String>,
+    val notes: String = "",
+    val spentAt: Long,
+    val updatedAt: Long,
+    val deleted: Boolean = false
+)
+
+data class TripOverview(
+    val trip: Trip,
+    val participantCount: Int,
+    val sharedExpenseCount: Int,
+    val privateExpenseCount: Int,
+    val sharedTotalCents: Long,
+    val privateTotalCents: Long
+)
+
+data class ParticipantBalance(
+    val participant: Participant,
+    val paidCents: Long,
+    val shareCents: Long
+) {
+    val netCents: Long get() = paidCents - shareCents
+}
+
+data class SettlementTransfer(
+    val from: Participant,
+    val to: Participant,
+    val amountCents: Long
+)
+
+data class TripFinancialSummary(
+    val sharedTotalCents: Long,
+    val privateTotalCents: Long,
+    val mySharedPaidCents: Long,
+    val mySharedQuotaCents: Long,
+    val myTotalTripCostCents: Long,
+    val myNetBalanceCents: Long,
+    val participantBalances: List<ParticipantBalance>,
+    val settlements: List<SettlementTransfer>
+)
+
+sealed interface SyncStatus {
+    data object Idle : SyncStatus
+    data class InProgress(val transport: SyncTransport, val message: String) : SyncStatus
+    data class Success(val transport: SyncTransport, val message: String, val timestamp: Long) : SyncStatus
+    data class Error(val transport: SyncTransport, val message: String) : SyncStatus
+}

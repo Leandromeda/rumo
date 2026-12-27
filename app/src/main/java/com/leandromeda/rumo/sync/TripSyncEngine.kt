@@ -1,0 +1,203 @@
+package com.leandromeda.rumo.sync
+
+import com.leandromeda.rumo.domain.model.Expense
+import com.leandromeda.rumo.domain.model.ExpenseCategory
+import com.leandromeda.rumo.domain.model.ExpenseVisibility
+import com.leandromeda.rumo.domain.model.Participant
+import com.leandromeda.rumo.domain.model.Trip
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+data class MergeOutcome(
+    val mergedTrip: Trip,
+    val mergedParticipants: List<Participant>,
+    val mergedSharedExpenses: List<Expense>,
+    val stats: MergeStats
+)
+
+/**
+ * Conflict-free LWW (Last-Write-Wins) CRDT sync engine for Rumo trips.
+ *
+ * Security & privacy invariant:
+ * - [buildOutgoingPayload] STRICTLY excludes [ExpenseVisibility.PRIVATE] expenses.
+ * - [merge] never overwrites any local PRIVATE expense and always preserves each device's
+ *   local `isCurrentUser` participant identity.
+ */
+object TripSyncEngine {
+
+    val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    fun buildOutgoingPayload(
+        trip: Trip,
+        participants: List<Participant>,
+        expenses: List<Expense>
+    ): SyncTripPayload {
+        val sharedOnly = expenses.filter { it.visibility == ExpenseVisibility.SHARED }
+        return SyncTripPayload(
+            protocolVersion = 1,
+            tripId = trip.id,
+            syncCode = SyncCrypto.normalizeSyncCode(trip.syncCode),
+            name = trip.name,
+            destination = trip.destination,
+            currencyCode = trip.currencyCode,
+            createdAt = trip.createdAt,
+            updatedAt = trip.updatedAt,
+            participants = participants.map { p ->
+                SyncParticipantDto(
+                    id = p.id,
+                    name = p.name,
+                    colorIndex = p.colorIndex,
+                    updatedAt = p.updatedAt,
+                    deleted = p.deleted
+                )
+            },
+            sharedExpenses = sharedOnly.map { e ->
+                SyncExpenseDto(
+                    id = e.id,
+                    title = e.title,
+                    amountCents = e.amountCents,
+                    category = e.category.name,
+                    paidByParticipantId = e.paidByParticipantId,
+                    splitParticipantIds = e.splitParticipantIds,
+                    notes = e.notes,
+                    spentAt = e.spentAt,
+                    updatedAt = e.updatedAt,
+                    deleted = e.deleted
+                )
+            }
+        )
+    }
+
+    fun encodePayload(payload: SyncTripPayload): String = json.encodeToString(payload)
+
+    fun decodePayload(rawJson: String): SyncTripPayload? =
+        runCatching { json.decodeFromString<SyncTripPayload>(rawJson) }.getOrNull()
+
+    fun merge(
+        localTrip: Trip?,
+        localParticipants: List<Participant>,
+        localExpenses: List<Expense>,
+        incoming: SyncTripPayload,
+        preferredUserName: String
+    ): MergeOutcome {
+        val tripMetadataUpdated = localTrip == null || incoming.updatedAt > localTrip.updatedAt
+        val mergedTrip = if (localTrip == null) {
+            Trip(
+                id = incoming.tripId,
+                name = incoming.name,
+                destination = incoming.destination,
+                currencyCode = incoming.currencyCode,
+                syncCode = SyncCrypto.normalizeSyncCode(incoming.syncCode),
+                createdAt = incoming.createdAt,
+                updatedAt = incoming.updatedAt
+            )
+        } else if (incoming.updatedAt > localTrip.updatedAt) {
+            localTrip.copy(
+                name = incoming.name,
+                destination = incoming.destination,
+                currencyCode = incoming.currencyCode,
+                updatedAt = incoming.updatedAt
+            )
+        } else {
+            localTrip
+        }
+
+        val localParticipantMap = localParticipants.associateBy { it.id }
+        val mergedParticipantMap = localParticipantMap.toMutableMap()
+        var addedParticipants = 0
+
+        for (remote in incoming.participants) {
+            val existing = mergedParticipantMap[remote.id]
+            if (existing == null) {
+                addedParticipants++
+                mergedParticipantMap[remote.id] = Participant(
+                    id = remote.id,
+                    tripId = mergedTrip.id,
+                    name = remote.name,
+                    colorIndex = remote.colorIndex,
+                    isCurrentUser = false,
+                    updatedAt = remote.updatedAt,
+                    deleted = remote.deleted
+                )
+            } else if (remote.updatedAt > existing.updatedAt) {
+                mergedParticipantMap[remote.id] = existing.copy(
+                    name = remote.name,
+                    colorIndex = remote.colorIndex,
+                    updatedAt = remote.updatedAt,
+                    deleted = remote.deleted
+                )
+            }
+        }
+
+        // Ensure local device always has one active participant selected as "Você"
+        val mergedParticipantsList = mergedParticipantMap.values.toMutableList()
+        val hasCurrentUser = mergedParticipantsList.any { it.isCurrentUser && !it.deleted }
+        if (!hasCurrentUser) {
+            val active = mergedParticipantsList.filterNot { it.deleted }
+            val matched = active.firstOrNull {
+                it.name.equals(preferredUserName.trim(), ignoreCase = true)
+            } ?: active.firstOrNull()
+            if (matched != null) {
+                val idx = mergedParticipantsList.indexOfFirst { it.id == matched.id }
+                if (idx >= 0) {
+                    mergedParticipantsList[idx] = mergedParticipantsList[idx].copy(isCurrentUser = true)
+                }
+            }
+        }
+
+        val localExpenseMap = localExpenses.associateBy { it.id }
+        val mergedSharedMap = localExpenses
+            .filter { it.visibility == ExpenseVisibility.SHARED }
+            .associateBy { it.id }
+            .toMutableMap()
+
+        var addedExpenses = 0
+        var updatedExpenses = 0
+
+        for (remote in incoming.sharedExpenses) {
+            val localAny = localExpenseMap[remote.id]
+            // Defensive guard: never allow remote payload to overwrite a local PRIVATE expense
+            if (localAny != null && localAny.visibility == ExpenseVisibility.PRIVATE) {
+                continue
+            }
+
+            if (localAny == null) {
+                addedExpenses++
+                mergedSharedMap[remote.id] = remote.toDomain(mergedTrip.id)
+            } else if (remote.updatedAt > localAny.updatedAt) {
+                updatedExpenses++
+                mergedSharedMap[remote.id] = remote.toDomain(mergedTrip.id)
+            }
+        }
+
+        return MergeOutcome(
+            mergedTrip = mergedTrip,
+            mergedParticipants = mergedParticipantsList,
+            mergedSharedExpenses = mergedSharedMap.values.toList(),
+            stats = MergeStats(
+                addedExpenses = addedExpenses,
+                updatedExpenses = updatedExpenses,
+                addedParticipants = addedParticipants,
+                tripMetadataUpdated = tripMetadataUpdated
+            )
+        )
+    }
+
+    private fun SyncExpenseDto.toDomain(tripId: String): Expense = Expense(
+        id = id,
+        tripId = tripId,
+        title = title,
+        amountCents = amountCents,
+        category = ExpenseCategory.fromNameOrDefault(category),
+        visibility = ExpenseVisibility.SHARED,
+        paidByParticipantId = paidByParticipantId,
+        splitParticipantIds = splitParticipantIds,
+        notes = notes,
+        spentAt = spentAt,
+        updatedAt = updatedAt,
+        deleted = deleted
+    )
+}

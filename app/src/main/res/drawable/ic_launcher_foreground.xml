@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer minimalist compass ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2A5851"
+        android:strokeWidth="2.2"
+        android:pathData="M54,23 A31,31 0 1,1 53.99,23 Z" />
+
+    <!-- North-East needle half (warm alabaster — shared path) -->
+    <path
+        android:fillColor="#F7F5EF"
+        android:pathData="M54,28 L66.5,54 L54,49.5 Z" />
+    <path
+        android:fillColor="#DCE4DF"
+        android:pathData="M54,28 L41.5,54 L54,49.5 Z" />
+
+    <!-- South-West needle half (vibrant mint — balanced split) -->
+    <path
+        android:fillColor="#4FD1A5"
+        android:pathData="M54,80 L66.5,54 L54,58.5 Z" />
+    <path
+        android:fillColor="#2BA67D"
+        android:pathData="M54,80 L41.5,54 L54,58.5 Z" />
+
+    <!-- Precision pivot dot -->
+    <path
+        android:fillColor="#0F2623"
+        android:pathData="M54,50.5 A3.5,3.5 0 1,1 53.99,50.5 Z" />
+    <path
+        android:fillColor="#F7F5EF"
+        android:pathData="M54,52 A2,2 0 1,1 53.99,52 Z" />
+</vector>
