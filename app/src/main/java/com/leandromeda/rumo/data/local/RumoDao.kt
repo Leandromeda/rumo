@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -22,8 +23,13 @@ interface RumoDao {
     @Query("SELECT * FROM trips WHERE syncCode = :syncCode LIMIT 1")
     suspend fun getTripBySyncCode(syncCode: String): TripEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // IMPORTANT: @Upsert performs INSERT -> UPDATE on conflict (never DELETE),
+    // preventing SQLite ON DELETE CASCADE from wiping child participants/expenses.
+    @Upsert
     suspend fun upsertTrip(trip: TripEntity)
+
+    @Query("UPDATE trips SET updatedAt = :updatedAt WHERE id = :tripId")
+    suspend fun updateTripUpdatedAt(tripId: String, updatedAt: Long)
 
     @Query("DELETE FROM trips WHERE id = :tripId")
     suspend fun deleteTripById(tripId: String)
@@ -41,10 +47,10 @@ interface RumoDao {
     @Query("SELECT * FROM participants")
     fun observeAllParticipants(): Flow<List<ParticipantEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertParticipant(participant: ParticipantEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertParticipants(participants: List<ParticipantEntity>)
 
     @Query("UPDATE participants SET isCurrentUser = CASE WHEN id = :participantId THEN 1 ELSE 0 END WHERE tripId = :tripId")
@@ -62,7 +68,7 @@ interface RumoDao {
     @Query("SELECT * FROM expenses")
     fun observeAllExpenses(): Flow<List<ExpenseEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertExpense(expense: ExpenseEntity)
 
     @Query("DELETE FROM expense_splits WHERE expenseId = :expenseId")

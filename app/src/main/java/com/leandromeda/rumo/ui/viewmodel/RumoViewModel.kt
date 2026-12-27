@@ -70,8 +70,11 @@ class RumoViewModel(
 
     private var bluetoothHostJob: Job? = null
 
-    fun observeTripDetail(tripId: String): Flow<TripDetailState> =
-        combine(
+    fun observeTripDetail(tripId: String): Flow<TripDetailState> {
+        viewModelScope.launch {
+            repository.ensureAtLeastOneParticipant(tripId)
+        }
+        return combine(
             repository.observeTrip(tripId),
             repository.observeParticipants(tripId),
             repository.observeExpenses(tripId)
@@ -83,6 +86,7 @@ class RumoViewModel(
                 summary = BalanceCalculator.computeTripSummary(participants, expenses)
             )
         }
+    }
 
     fun createTrip(
         name: String,

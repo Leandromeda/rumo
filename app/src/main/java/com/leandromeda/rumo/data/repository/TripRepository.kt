@@ -152,6 +152,25 @@ class TripRepository(
         dao.setCurrentUserForTrip(tripId, participantId)
     }
 
+    suspend fun ensureAtLeastOneParticipant(tripId: String): Participant? {
+        dao.getTripById(tripId) ?: return null
+        val active = dao.getParticipantsForTrip(tripId).filterNot { it.deleted }
+        if (active.isNotEmpty()) return active.firstOrNull { it.isCurrentUser }?.toDomain() ?: active.first().toDomain()
+
+        val now = System.currentTimeMillis()
+        val selfName = preferencesStore.state.value.userDisplayName.ifBlank { "Eu" }
+        val entity = ParticipantEntity(
+            id = UUID.randomUUID().toString(),
+            tripId = tripId,
+            name = selfName,
+            colorIndex = 0,
+            isCurrentUser = true,
+            updatedAt = now
+        )
+        dao.upsertParticipant(entity)
+        return entity.toDomain()
+    }
+
     suspend fun saveExpense(
         tripId: String,
         expenseId: String?,
@@ -166,8 +185,13 @@ class TripRepository(
     ): Expense {
         val now = System.currentTimeMillis()
         val id = expenseId ?: UUID.randomUUID().toString()
+        val effectivePayerId = paidByParticipantId.ifBlank {
+            ensureAtLeastOneParticipant(tripId)?.id.orEmpty()
+        }
         val finalSplitIds = if (visibility == ExpenseVisibility.SHARED) {
-            splitParticipantIds.distinct().ifEmpty { listOf(paidByParticipantId) }
+            splitParticipantIds.distinct().ifEmpty {
+                listOfNotNull(effectivePayerId.takeIf { it.isNotBlank() })
+            }
         } else {
             emptyList()
         }
@@ -179,7 +203,7 @@ class TripRepository(
             amountCents = amountCents,
             category = category.name,
             visibility = visibility.name,
-            paidByParticipantId = paidByParticipantId,
+            paidByParticipantId = effectivePayerId,
             notes = notes.trim(),
             spentAt = spentAt,
             updatedAt = now,
@@ -196,7 +220,7 @@ class TripRepository(
             amountCents = amountCents,
             category = category,
             visibility = visibility,
-            paidByParticipantId = paidByParticipantId,
+            paidByParticipantId = effectivePayerId,
             splitParticipantIds = finalSplitIds,
             notes = entity.notes,
             spentAt = spentAt,
@@ -409,8 +433,7 @@ class TripRepository(
     }
 
     private suspend fun touchTrip(tripId: String, now: Long) {
-        val current = dao.getTripById(tripId) ?: return
-        dao.upsertTrip(current.copy(updatedAt = now))
+        dao.updateTripUpdatedAt(tripId, now)
     }
 
     private fun TripEntity.toDomain() = Trip(
