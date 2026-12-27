@@ -1,0 +1,557 @@
+package com.leandromeda.rumo.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.leandromeda.rumo.domain.model.Expense
+import com.leandromeda.rumo.domain.model.ExpenseCategory
+import com.leandromeda.rumo.domain.model.ExpenseVisibility
+import com.leandromeda.rumo.domain.model.Participant
+import com.leandromeda.rumo.ui.components.Formatters
+import com.leandromeda.rumo.ui.components.icon
+
+/**
+ * Full-screen expense entry / edit form.
+ * - Eliminates accidental swipe-to-dismiss while scrolling.
+ * - Preserves every field across SHARED <-> PRIVATE switches using rememberSaveable
+ *   and stable composition slots (AnimatedVisibility).
+ * - Makes description optional: defaults to the selected category name when blank.
+ * - Guards against accidental dismissal via Back / Close when data has been entered.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun AddEditExpenseScreen(
+    currencyCode: String,
+    participants: List<Participant>,
+    editingExpenseId: String?,
+    editingExpense: Expense?,
+    onBack: () -> Unit,
+    onSave: (
+        expenseId: String?,
+        title: String,
+        amountCents: Long,
+        category: ExpenseCategory,
+        visibility: ExpenseVisibility,
+        paidById: String,
+        splitIds: List<String>,
+        notes: String,
+        spentAt: Long
+    ) -> Unit,
+    onDelete: ((Expense) -> Unit)? = null
+) {
+    val defaultSelf = remember(participants) {
+        participants.firstOrNull { it.isCurrentUser } ?: participants.firstOrNull()
+    }
+
+    // Track whether we already hydrated state from editingExpense once it loads from Room
+    var hydratedForId by rememberSaveable(editingExpenseId) {
+        mutableStateOf<String?>(null)
+    }
+
+    // Default visibility is SHARED (padrão). Keyed ONLY on editingExpenseId so toggling
+    // visibility or background participant updates NEVER resets user input.
+    var visibilityName by rememberSaveable(editingExpenseId) {
+        mutableStateOf(ExpenseVisibility.SHARED.name)
+    }
+    var amountText by rememberSaveable(editingExpenseId) {
+        mutableStateOf("")
+    }
+    var title by rememberSaveable(editingExpenseId) {
+        mutableStateOf("")
+    }
+    var categoryName by rememberSaveable(editingExpenseId) {
+        mutableStateOf(ExpenseCategory.FOOD.name)
+    }
+    var paidById by rememberSaveable(editingExpenseId) {
+        mutableStateOf("")
+    }
+    var selectedSplitIds by rememberSaveable(editingExpenseId) {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    var notes by rememberSaveable(editingExpenseId) {
+        mutableStateOf("")
+    }
+
+    var showDiscardDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
+    // Hydrate once when editing an existing expense
+    LaunchedEffect(editingExpense) {
+        if (editingExpense != null && hydratedForId != editingExpense.id) {
+            visibilityName = editingExpense.visibility.name
+            amountText = Formatters.centsToEditableString(editingExpense.amountCents)
+            title = editingExpense.title
+            categoryName = editingExpense.category.name
+            paidById = editingExpense.paidByParticipantId
+            selectedSplitIds = editingExpense.splitParticipantIds
+            notes = editingExpense.notes
+            hydratedForId = editingExpense.id
+        }
+    }
+
+    // Fill default payer / splits ONLY if still empty (never overwrites user selections)
+    LaunchedEffect(participants) {
+        if (participants.isNotEmpty()) {
+            val validIds = participants.map { it.id }.toSet()
+            if (paidById.isBlank() || paidById !in validIds) {
+                paidById = defaultSelf?.id ?: participants.first().id
+            }
+            val stillValidSplits = selectedSplitIds.filter { it in validIds }
+            if (stillValidSplits.isEmpty()) {
+                selectedSplitIds = participants.map { it.id }
+            } else if (stillValidSplits.size != selectedSplitIds.size) {
+                selectedSplitIds = stillValidSplits
+            }
+        }
+    }
+
+    val visibility = runCatching { ExpenseVisibility.valueOf(visibilityName) }
+        .getOrDefault(ExpenseVisibility.SHARED)
+    val category = ExpenseCategory.fromNameOrDefault(categoryName)
+
+    val parsedCents = Formatters.parseAmountToCents(amountText)
+    // Description is optional: only a positive amount is required!
+    val canSave = parsedCents != null && parsedCents > 0L &&
+        (visibility == ExpenseVisibility.PRIVATE || (paidById.isNotBlank() && selectedSplitIds.isNotEmpty()))
+
+    val hasUnsavedChanges = if (editingExpense == null) {
+        amountText.isNotBlank() || title.isNotBlank() || notes.isNotBlank()
+    } else {
+        amountText != Formatters.centsToEditableString(editingExpense.amountCents) ||
+            title != editingExpense.title ||
+            notes != editingExpense.notes ||
+            visibility != editingExpense.visibility ||
+            category != editingExpense.category
+    }
+
+    fun requestExit() {
+        if (hasUnsavedChanges) {
+            showDiscardDialog = true
+        } else {
+            onBack()
+        }
+    }
+
+    BackHandler { requestExit() }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
+                navigationIcon = {
+                    IconButton(onClick = ::requestExit) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Fechar")
+                    }
+                },
+                title = {
+                    Text(
+                        text = if (editingExpenseId == null) "Novo gasto" else "Editar gasto",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                },
+                actions = {
+                    if (editingExpense != null && onDelete != null) {
+                        IconButton(onClick = { showDeleteDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Excluir gasto",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    Button(
+                        onClick = {
+                            val cents = parsedCents ?: return@Button
+                            val resolvedTitle = resolveExpenseTitle(title, category)
+                            val effectivePayer = if (visibility == ExpenseVisibility.PRIVATE) {
+                                defaultSelf?.id.orEmpty()
+                            } else {
+                                paidById.ifBlank { defaultSelf?.id.orEmpty() }
+                            }
+                            onSave(
+                                editingExpense?.id,
+                                resolvedTitle,
+                                cents,
+                                category,
+                                visibility,
+                                effectivePayer,
+                                if (visibility == ExpenseVisibility.SHARED) selectedSplitIds else emptyList(),
+                                notes.trim(),
+                                editingExpense?.spentAt ?: System.currentTimeMillis()
+                            )
+                        },
+                        enabled = canSave,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .height(52.dp)
+                    ) {
+                        Text(if (editingExpenseId == null) "Salvar gasto" else "Atualizar gasto")
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Segmented toggle: SHARED (default) vs PRIVATE
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = visibility == ExpenseVisibility.SHARED,
+                    onClick = { visibilityName = ExpenseVisibility.SHARED.name },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Groups,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                ) {
+                    Text("Compartilhado")
+                }
+                SegmentedButton(
+                    selected = visibility == ExpenseVisibility.PRIVATE,
+                    onClick = { visibilityName = ExpenseVisibility.PRIVATE.name },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                ) {
+                    Text("Particular")
+                }
+            }
+
+            // Stable AnimatedVisibility slot — never shifts or resets text fields below
+            AnimatedVisibility(
+                visible = visibility == ExpenseVisibility.PRIVATE,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Monitoramento individual · Salvo apenas neste aparelho e nunca sincronizado.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { input ->
+                    if (input.all { it.isDigit() || it == ',' || it == '.' }) {
+                        amountText = input
+                    }
+                },
+                label = { Text("Valor ($currencyCode)") },
+                placeholder = { Text("0,00") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                textStyle = MaterialTheme.typography.headlineSmall,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Next
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Categories right after Value for fast 2-tap registration (Amount -> Category -> Save!)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Categoria",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ExpenseCategory.entries.forEach { item ->
+                        FilterChip(
+                            selected = category == item,
+                            onClick = { categoryName = item.name },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = item.icon(),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(item.labelPt) }
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Descrição (opcional)") },
+                placeholder = { Text("Se vazio, usa \"${category.labelPt}\"") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Next
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Shared split controls in stable AnimatedVisibility slot
+            AnimatedVisibility(
+                visible = visibility == ExpenseVisibility.SHARED && participants.isNotEmpty(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Pago por",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            participants.forEach { person ->
+                                FilterChip(
+                                    selected = paidById == person.id,
+                                    onClick = { paidById = person.id },
+                                    label = {
+                                        Text(if (person.isCurrentUser) "${person.name} (você)" else person.name)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Dividir entre (${selectedSplitIds.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (parsedCents != null && selectedSplitIds.isNotEmpty()) {
+                                val perPerson = parsedCents / selectedSplitIds.size
+                                Text(
+                                    text = "${Formatters.currency(perPerson, currencyCode)} / pessoa",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            participants.forEach { person ->
+                                val isSelected = person.id in selectedSplitIds
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        if (isSelected) {
+                                            if (selectedSplitIds.size > 1) {
+                                                selectedSplitIds = selectedSplitIds - person.id
+                                            }
+                                        } else {
+                                            selectedSplitIds = selectedSplitIds + person.id
+                                        }
+                                    },
+                                    leadingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    label = { Text(person.name) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Observação (opcional)") },
+                placeholder = { Text("Detalhes, local, número do pedido...") },
+                maxLines = 3,
+                shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Descartar gasto?") },
+            text = { Text("As informações preenchidas ainda não foram salvas.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDiscardDialog = false
+                        onBack()
+                    }
+                ) {
+                    Text("Descartar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) {
+                    Text("Continuar editando")
+                }
+            }
+        )
+    }
+
+    if (showDeleteDialog && editingExpense != null && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Excluir gasto?") },
+            text = { Text("Deseja remover \"${editingExpense.title}\" desta viagem?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteDialog = false
+                        onDelete(editingExpense)
+                    }
+                ) {
+                    Text("Excluir")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+}
+
+internal fun resolveExpenseTitle(rawTitle: String, category: ExpenseCategory): String =
+    rawTitle.trim().ifBlank { category.labelPt }

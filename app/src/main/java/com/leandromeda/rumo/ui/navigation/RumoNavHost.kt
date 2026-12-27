@@ -13,6 +13,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.SyncStatus
+import com.leandromeda.rumo.ui.screens.AddEditExpenseScreen
 import com.leandromeda.rumo.ui.screens.SettingsScreen
 import com.leandromeda.rumo.ui.screens.SyncHubScreen
 import com.leandromeda.rumo.ui.screens.TripDetailScreen
@@ -23,10 +24,14 @@ import com.leandromeda.rumo.ui.viewmodel.TripDetailState
 private object Routes {
     const val TRIPS = "trips"
     const val TRIP_DETAIL = "trip/{tripId}"
+    const val ADD_EXPENSE = "trip/{tripId}/expense/new"
+    const val EDIT_EXPENSE = "trip/{tripId}/expense/{expenseId}"
     const val SYNC_HUB = "sync/{tripId}"
     const val SETTINGS = "settings"
 
     fun tripDetail(tripId: String) = "trip/$tripId"
+    fun addExpense(tripId: String) = "trip/$tripId/expense/new"
+    fun editExpense(tripId: String, expenseId: String) = "trip/$tripId/expense/$expenseId"
     fun syncHub(tripId: String) = "sync/$tripId"
 }
 
@@ -97,7 +102,34 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                         navController.popBackStack(Routes.TRIPS, inclusive = false)
                     }
                 },
-                onSaveExpense = { id, title, amount, cat, vis, payer, splits, notes, spentAt ->
+                onAddExpenseClick = {
+                    navController.navigate(Routes.addExpense(tripId))
+                },
+                onEditExpenseClick = { expenseId ->
+                    navController.navigate(Routes.editExpense(tripId, expenseId))
+                },
+                onAddParticipant = { name -> viewModel.addParticipant(tripId, name) },
+                onRemoveParticipant = { pid -> viewModel.removeParticipant(tripId, pid) },
+                onSetCurrentUser = { pid -> viewModel.setCurrentUser(tripId, pid) }
+            )
+        }
+
+        composable(
+            route = Routes.ADD_EXPENSE,
+            arguments = listOf(navArgument("tripId") { type = NavType.StringType })
+        ) { entry ->
+            val tripId = entry.arguments?.getString("tripId") ?: return@composable
+            val detailFlow = remember(tripId) { viewModel.observeTripDetail(tripId) }
+            val detailState by detailFlow.collectAsState(initial = TripDetailState())
+            val trip = detailState.trip ?: return@composable
+
+            AddEditExpenseScreen(
+                currencyCode = trip.currencyCode,
+                participants = detailState.participants,
+                editingExpenseId = null,
+                editingExpense = null,
+                onBack = { navController.popBackStack() },
+                onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt ->
                     viewModel.saveExpense(
                         tripId = tripId,
                         expenseId = id,
@@ -110,17 +142,54 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                         notes = notes,
                         spentAt = spentAt
                     )
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        composable(
+            route = Routes.EDIT_EXPENSE,
+            arguments = listOf(
+                navArgument("tripId") { type = NavType.StringType },
+                navArgument("expenseId") { type = NavType.StringType }
+            )
+        ) { entry ->
+            val tripId = entry.arguments?.getString("tripId") ?: return@composable
+            val expenseId = entry.arguments?.getString("expenseId") ?: return@composable
+            val detailFlow = remember(tripId) { viewModel.observeTripDetail(tripId) }
+            val detailState by detailFlow.collectAsState(initial = TripDetailState())
+            val trip = detailState.trip ?: return@composable
+            val editingExpense = detailState.expenses.firstOrNull { it.id == expenseId }
+
+            AddEditExpenseScreen(
+                currencyCode = trip.currencyCode,
+                participants = detailState.participants,
+                editingExpenseId = expenseId,
+                editingExpense = editingExpense,
+                onBack = { navController.popBackStack() },
+                onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt ->
+                    viewModel.saveExpense(
+                        tripId = tripId,
+                        expenseId = id,
+                        title = title,
+                        amountCents = amount,
+                        category = cat,
+                        visibility = vis,
+                        paidByParticipantId = payer,
+                        splitParticipantIds = splits,
+                        notes = notes,
+                        spentAt = spentAt
+                    )
+                    navController.popBackStack()
                 },
-                onDeleteExpense = { expense ->
+                onDelete = { expense ->
                     viewModel.deleteExpense(
                         tripId = tripId,
                         expenseId = expense.id,
                         wasShared = expense.visibility == ExpenseVisibility.SHARED
                     )
-                },
-                onAddParticipant = { name -> viewModel.addParticipant(tripId, name) },
-                onRemoveParticipant = { pid -> viewModel.removeParticipant(tripId, pid) },
-                onSetCurrentUser = { pid -> viewModel.setCurrentUser(tripId, pid) }
+                    navController.popBackStack()
+                }
             )
         }
 

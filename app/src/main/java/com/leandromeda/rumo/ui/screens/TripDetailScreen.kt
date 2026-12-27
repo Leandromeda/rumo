@@ -96,18 +96,8 @@ fun TripDetailScreen(
     onBack: () -> Unit,
     onOpenSyncHub: () -> Unit,
     onDeleteTrip: () -> Unit,
-    onSaveExpense: (
-        expenseId: String?,
-        title: String,
-        amountCents: Long,
-        category: ExpenseCategory,
-        visibility: ExpenseVisibility,
-        paidById: String,
-        splitIds: List<String>,
-        notes: String,
-        spentAt: Long
-    ) -> Unit,
-    onDeleteExpense: (Expense) -> Unit,
+    onAddExpenseClick: () -> Unit,
+    onEditExpenseClick: (String) -> Unit,
     onAddParticipant: (String) -> Unit,
     onRemoveParticipant: (String) -> Unit,
     onSetCurrentUser: (String) -> Unit
@@ -120,8 +110,6 @@ fun TripDetailScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var expenseFilter by remember { mutableStateOf(ExpenseFilter.ALL) }
-    var showExpenseSheet by remember { mutableStateOf(false) }
-    var editingExpense by remember { mutableStateOf<Expense?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var showDeleteTripDialog by remember { mutableStateOf(false) }
 
@@ -246,10 +234,7 @@ fun TripDetailScreen(
         floatingActionButton = {
             if (selectedTab == 0) {
                 ExtendedFloatingActionButton(
-                    onClick = {
-                        editingExpense = null
-                        showExpenseSheet = true
-                    },
+                    onClick = onAddExpenseClick,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     shape = RoundedCornerShape(18.dp),
@@ -416,8 +401,7 @@ fun TripDetailScreen(
                                 currencyCode = trip.currencyCode,
                                 payerName = participantById[expense.paidByParticipantId]?.name ?: "—",
                                 onClick = {
-                                    editingExpense = expense
-                                    showExpenseSheet = true
+                                    onEditExpenseClick(expense.id)
                                 }
                             )
                         }
@@ -583,23 +567,6 @@ fun TripDetailScreen(
                 }
             }
         }
-    }
-
-    if (showExpenseSheet) {
-        AddEditExpenseSheet(
-            currencyCode = trip.currencyCode,
-            participants = state.participants,
-            editingExpense = editingExpense,
-            onDismiss = { showExpenseSheet = false },
-            onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt ->
-                showExpenseSheet = false
-                onSaveExpense(id, title, amount, cat, vis, payer, splits, notes, spentAt)
-            },
-            onDelete = { expense ->
-                showExpenseSheet = false
-                onDeleteExpense(expense)
-            }
-        )
     }
 
     if (showDeleteTripDialog) {

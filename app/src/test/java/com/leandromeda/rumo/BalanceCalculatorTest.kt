@@ -95,4 +95,16 @@ class BalanceCalculatorTest {
         assertEquals(0L, summary.myNetBalanceCents)
         assertTrue(summary.settlements.isEmpty())
     }
+
+    @Test
+    fun resolveExpenseTitle_defaultsToCategoryWhenBlank() {
+        assertEquals(
+            "Combustível",
+            com.leandromeda.rumo.ui.screens.resolveExpenseTitle("   ", ExpenseCategory.FUEL)
+        )
+        assertEquals(
+            "Posto Ipiranga",
+            com.leandromeda.rumo.ui.screens.resolveExpenseTitle("  Posto Ipiranga ", ExpenseCategory.FUEL)
+        )
+    }
 }
