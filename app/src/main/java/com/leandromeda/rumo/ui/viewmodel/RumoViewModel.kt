@@ -310,7 +310,19 @@ class RumoViewModel(
         _syncStatus.value = SyncStatus.Idle
     }
 
-    fun setUserDisplayName(name: String) = preferencesStore.setUserDisplayName(name)
+    fun completeOnboarding(name: String) {
+        preferencesStore.completeOnboarding(name)
+        viewModelScope.launch {
+            repository.renameDefaultSelfParticipants(name)
+        }
+    }
+
+    fun setUserDisplayName(name: String) {
+        preferencesStore.setUserDisplayName(name)
+        viewModelScope.launch {
+            repository.renameDefaultSelfParticipants(name)
+        }
+    }
     fun setThemeMode(mode: ThemeMode) = preferencesStore.setThemeMode(mode)
     fun setRelayServerUrl(url: String) = preferencesStore.setRelayServerUrl(url)
     fun setAutoInternetSync(enabled: Boolean) = preferencesStore.setAutoInternetSync(enabled)

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 data class AppPreferences(
     val userDisplayName: String = "Eu",
+    val onboardingCompleted: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val relayServerUrl: String = DEFAULT_RELAY_URL,
     val autoInternetSync: Boolean = true
@@ -23,21 +24,49 @@ class PreferencesStore(context: Context) {
     private val _state = MutableStateFlow(load())
     val state: StateFlow<AppPreferences> = _state.asStateFlow()
 
-    private fun load(): AppPreferences = AppPreferences(
-        userDisplayName = prefs.getString(KEY_USER_NAME, "Eu").orEmpty().ifBlank { "Eu" },
-        themeMode = ThemeMode.fromNameOrDefault(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name).orEmpty()),
-        relayServerUrl = prefs.getString(KEY_RELAY_URL, AppPreferences.DEFAULT_RELAY_URL)
-            .orEmpty()
-            .trim()
-            .trimEnd('/')
-            .ifBlank { AppPreferences.DEFAULT_RELAY_URL },
-        autoInternetSync = prefs.getBoolean(KEY_AUTO_SYNC, true)
-    )
+    private fun load(): AppPreferences {
+        val storedName = prefs.getString(KEY_USER_NAME, "Eu").orEmpty().ifBlank { "Eu" }
+        val completed = if (prefs.contains(KEY_ONBOARDING_COMPLETED)) {
+            prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
+        } else {
+            // Users upgrading who already customized their profile name skip onboarding
+            storedName != "Eu"
+        }
+        return AppPreferences(
+            userDisplayName = storedName,
+            onboardingCompleted = completed,
+            themeMode = ThemeMode.fromNameOrDefault(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name).orEmpty()),
+            relayServerUrl = prefs.getString(KEY_RELAY_URL, AppPreferences.DEFAULT_RELAY_URL)
+                .orEmpty()
+                .trim()
+                .trimEnd('/')
+                .ifBlank { AppPreferences.DEFAULT_RELAY_URL },
+            autoInternetSync = prefs.getBoolean(KEY_AUTO_SYNC, true)
+        )
+    }
+
+    fun completeOnboarding(name: String) {
+        val clean = name.trim().ifBlank { "Eu" }
+        prefs.edit()
+            .putString(KEY_USER_NAME, clean)
+            .putBoolean(KEY_ONBOARDING_COMPLETED, true)
+            .apply()
+        _state.value = _state.value.copy(
+            userDisplayName = clean,
+            onboardingCompleted = true
+        )
+    }
 
     fun setUserDisplayName(name: String) {
         val clean = name.trim().ifBlank { "Eu" }
-        prefs.edit().putString(KEY_USER_NAME, clean).apply()
-        _state.value = _state.value.copy(userDisplayName = clean)
+        prefs.edit()
+            .putString(KEY_USER_NAME, clean)
+            .putBoolean(KEY_ONBOARDING_COMPLETED, true)
+            .apply()
+        _state.value = _state.value.copy(
+            userDisplayName = clean,
+            onboardingCompleted = true
+        )
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -58,6 +87,7 @@ class PreferencesStore(context: Context) {
 
     companion object {
         private const val KEY_USER_NAME = "user_display_name"
+        private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_RELAY_URL = "relay_server_url"
         private const val KEY_AUTO_SYNC = "auto_internet_sync"

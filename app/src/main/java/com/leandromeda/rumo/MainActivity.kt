@@ -8,6 +8,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.leandromeda.rumo.ui.navigation.RumoNavHost
+import com.leandromeda.rumo.ui.screens.WelcomeOnboardingScreen
 import com.leandromeda.rumo.ui.theme.RumoTheme
 import com.leandromeda.rumo.ui.viewmodel.RumoViewModel
 
@@ -23,7 +24,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs by viewModel.preferences.collectAsState()
             RumoTheme(themeMode = prefs.themeMode) {
-                RumoNavHost(viewModel = viewModel)
+                if (!prefs.onboardingCompleted) {
+                    WelcomeOnboardingScreen(
+                        onComplete = { name -> viewModel.completeOnboarding(name) }
+                    )
+                } else {
+                    RumoNavHost(viewModel = viewModel)
+                }
             }
         }
     }

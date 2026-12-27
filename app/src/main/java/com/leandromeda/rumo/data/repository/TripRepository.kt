@@ -152,6 +152,13 @@ class TripRepository(
         dao.setCurrentUserForTrip(tripId, participantId)
     }
 
+    suspend fun renameDefaultSelfParticipants(newName: String) {
+        val clean = newName.trim()
+        if (clean.isNotBlank() && clean != "Eu") {
+            dao.renameDefaultSelfParticipants(clean, System.currentTimeMillis())
+        }
+    }
+
     suspend fun ensureAtLeastOneParticipant(tripId: String): Participant? {
         dao.getTripById(tripId) ?: return null
         val active = dao.getParticipantsForTrip(tripId).filterNot { it.deleted }

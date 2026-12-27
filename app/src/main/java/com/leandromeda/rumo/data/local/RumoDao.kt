@@ -56,6 +56,9 @@ interface RumoDao {
     @Query("UPDATE participants SET isCurrentUser = CASE WHEN id = :participantId THEN 1 ELSE 0 END WHERE tripId = :tripId")
     suspend fun setCurrentUserForTrip(tripId: String, participantId: String)
 
+    @Query("UPDATE participants SET name = :newName, updatedAt = :updatedAt WHERE isCurrentUser = 1 AND name = 'Eu' AND deleted = 0")
+    suspend fun renameDefaultSelfParticipants(newName: String, updatedAt: Long)
+
     // Expenses & Splits
     @Transaction
     @Query("SELECT * FROM expenses WHERE tripId = :tripId ORDER BY spentAt DESC, updatedAt DESC")
