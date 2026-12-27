@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,11 +78,13 @@ import com.leandromeda.rumo.ui.components.MinimalCard
 import com.leandromeda.rumo.ui.components.ParticipantAvatar
 import com.leandromeda.rumo.ui.components.VisibilityBadge
 import com.leandromeda.rumo.ui.components.icon
+import com.leandromeda.rumo.ui.components.rotatingSavedBorder
 import com.leandromeda.rumo.ui.components.tintColor
 import com.leandromeda.rumo.ui.theme.NegativeDark
 import com.leandromeda.rumo.ui.theme.NegativeLight
 import com.leandromeda.rumo.ui.theme.PositiveDark
 import com.leandromeda.rumo.ui.theme.PositiveLight
+import com.leandromeda.rumo.ui.viewmodel.SavedExpenseHighlight
 import com.leandromeda.rumo.ui.viewmodel.TripDetailState
 
 private enum class ExpenseFilter(val label: String) {
@@ -93,6 +97,8 @@ private enum class ExpenseFilter(val label: String) {
 @Composable
 fun TripDetailScreen(
     state: TripDetailState,
+    savedExpenseHighlight: SavedExpenseHighlight?,
+    onClearSavedHighlight: (Long) -> Unit,
     onBack: () -> Unit,
     onOpenSyncHub: () -> Unit,
     onDeleteTrip: () -> Unit,
@@ -107,6 +113,7 @@ fun TripDetailScreen(
     val darkTheme = isSystemInDarkTheme()
     val positiveColor = if (darkTheme) PositiveDark else PositiveLight
     val negativeColor = if (darkTheme) NegativeDark else NegativeLight
+    val listState = rememberLazyListState()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var expenseFilter by remember { mutableStateOf(ExpenseFilter.ALL) }
@@ -122,6 +129,24 @@ fun TripDetailScreen(
             ExpenseFilter.ALL -> state.expenses
             ExpenseFilter.SHARED -> state.expenses.filter { it.visibility == ExpenseVisibility.SHARED }
             ExpenseFilter.PRIVATE -> state.expenses.filter { it.visibility == ExpenseVisibility.PRIVATE }
+        }
+    }
+
+    LaunchedEffect(savedExpenseHighlight?.token, state.expenses) {
+        val highlight = savedExpenseHighlight ?: return@LaunchedEffect
+        val targetExpense = state.expenses.firstOrNull { it.id == highlight.expenseId } ?: return@LaunchedEffect
+        selectedTab = 0
+        val hiddenByFilter = (expenseFilter == ExpenseFilter.SHARED && targetExpense.visibility == ExpenseVisibility.PRIVATE) ||
+            (expenseFilter == ExpenseFilter.PRIVATE && targetExpense.visibility == ExpenseVisibility.SHARED)
+        if (hiddenByFilter) {
+            expenseFilter = ExpenseFilter.ALL
+        }
+        val listAfterFilter = if (hiddenByFilter) state.expenses else filteredExpenses
+        val expenseIdx = listAfterFilter.indexOfFirst { it.id == highlight.expenseId }
+        if (expenseIdx >= 0) {
+            // Keep Hero card + summary visible for newly created top items; scroll down for older edited items
+            val targetIndex = if (expenseIdx == 0) 0 else expenseIdx + 3
+            listState.animateScrollToItem(index = targetIndex)
         }
     }
 
@@ -245,6 +270,7 @@ fun TripDetailScreen(
         }
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
@@ -396,10 +422,15 @@ fun TripDetailScreen(
                         }
                     } else {
                         items(filteredExpenses, key = { it.id }) { expense ->
+                            val token = savedExpenseHighlight
+                                ?.takeIf { it.expenseId == expense.id }
+                                ?.token
                             ExpenseRowCard(
                                 expense = expense,
                                 currencyCode = trip.currencyCode,
                                 payerName = participantById[expense.paidByParticipantId]?.name ?: "—",
+                                highlightToken = token,
+                                onHighlightFinished = onClearSavedHighlight,
                                 onClick = {
                                     onEditExpenseClick(expense.id)
                                 }
@@ -601,10 +632,20 @@ private fun ExpenseRowCard(
     expense: Expense,
     currencyCode: String,
     payerName: String,
+    highlightToken: Long?,
+    onHighlightFinished: (Long) -> Unit,
     onClick: () -> Unit
 ) {
     val tint = expense.category.tintColor()
-    MinimalCard(onClick = onClick) {
+    val highlightAccent = MaterialTheme.colorScheme.primary
+    MinimalCard(
+        onClick = onClick,
+        modifier = Modifier.rotatingSavedBorder(
+            highlightToken = highlightToken,
+            accentColor = highlightAccent,
+            onAnimationFinished = onHighlightFinished
+        )
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically

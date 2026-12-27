@@ -44,6 +44,7 @@ fun RumoNavHost(viewModel: RumoViewModel) {
     val bluetoothPeers by viewModel.bluetoothPeers.collectAsState()
     val isBluetoothHosting by viewModel.isBluetoothHosting.collectAsState()
     val isBluetoothDiscovering by viewModel.isBluetoothDiscovering.collectAsState()
+    val savedExpenseHighlight by viewModel.savedExpenseHighlight.collectAsState()
 
     var joinError by remember { mutableStateOf<String?>(null) }
 
@@ -92,9 +93,12 @@ fun RumoNavHost(viewModel: RumoViewModel) {
             val tripId = entry.arguments?.getString("tripId") ?: return@composable
             val detailFlow = remember(tripId) { viewModel.observeTripDetail(tripId) }
             val detailState by detailFlow.collectAsState(initial = TripDetailState())
+            val activeHighlight = savedExpenseHighlight?.takeIf { it.tripId == tripId }
 
             TripDetailScreen(
                 state = detailState,
+                savedExpenseHighlight = activeHighlight,
+                onClearSavedHighlight = viewModel::clearSavedExpenseHighlight,
                 onBack = { navController.popBackStack() },
                 onOpenSyncHub = { navController.navigate(Routes.syncHub(tripId)) },
                 onDeleteTrip = {

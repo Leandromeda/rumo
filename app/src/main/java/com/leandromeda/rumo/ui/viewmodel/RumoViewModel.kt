@@ -45,6 +45,12 @@ data class TripDetailState(
     )
 )
 
+data class SavedExpenseHighlight(
+    val tripId: String,
+    val expenseId: String,
+    val token: Long
+)
+
 class RumoViewModel(
     private val repository: TripRepository,
     private val preferencesStore: PreferencesStore
@@ -58,6 +64,9 @@ class RumoViewModel(
 
     private val _syncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
     val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
+
+    private val _savedExpenseHighlight = MutableStateFlow<SavedExpenseHighlight?>(null)
+    val savedExpenseHighlight: StateFlow<SavedExpenseHighlight?> = _savedExpenseHighlight.asStateFlow()
 
     val bluetoothPeers: StateFlow<List<NearbyBluetoothPeer>> =
         repository.bluetoothSyncManager.peers
@@ -153,7 +162,7 @@ class RumoViewModel(
         spentAt: Long
     ) {
         viewModelScope.launch {
-            repository.saveExpense(
+            val saved = repository.saveExpense(
                 tripId = tripId,
                 expenseId = expenseId,
                 title = title,
@@ -165,10 +174,21 @@ class RumoViewModel(
                 notes = notes,
                 spentAt = spentAt
             )
+            _savedExpenseHighlight.value = SavedExpenseHighlight(
+                tripId = tripId,
+                expenseId = saved.id,
+                token = System.currentTimeMillis()
+            )
             // Only shared expenses trigger automatic internet sync
             if (visibility == ExpenseVisibility.SHARED && preferences.value.autoInternetSync) {
                 launch { repository.syncTripOverInternet(tripId) }
             }
+        }
+    }
+
+    fun clearSavedExpenseHighlight(token: Long) {
+        if (_savedExpenseHighlight.value?.token == token) {
+            _savedExpenseHighlight.value = null
         }
     }
 
