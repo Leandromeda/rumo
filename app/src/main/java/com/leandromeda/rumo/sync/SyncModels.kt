@@ -19,6 +19,7 @@ data class SyncTripPayload(
     val syncReceiptImages: Boolean = false,
     val syncReceiptImagesUpdatedAt: Long = 0L,
     val creatorDeviceId: String = "",
+    val tripDetailsUpdatedAt: Long = 0L,
     val participants: List<SyncParticipantDto>,
     val sharedExpenses: List<SyncExpenseDto>
 )

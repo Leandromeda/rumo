@@ -1,10 +1,10 @@
 package com.leandromeda.rumo.ui.screens
 
 import android.content.Intent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -71,13 +72,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.leandromeda.rumo.R
 import com.leandromeda.rumo.domain.logic.ExpenseDayGrouper
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
@@ -86,10 +90,13 @@ import com.leandromeda.rumo.domain.model.Participant
 import com.leandromeda.rumo.ui.components.Formatters
 import com.leandromeda.rumo.ui.components.MinimalCard
 import com.leandromeda.rumo.ui.components.ParticipantAvatar
+import com.leandromeda.rumo.ui.components.ParticipantPaidVsShareBar
+import com.leandromeda.rumo.ui.components.TripVisualInsightsCard
 import com.leandromeda.rumo.ui.components.VisibilityBadge
 import com.leandromeda.rumo.ui.components.icon
 import com.leandromeda.rumo.ui.components.rotatingSavedBorder
 import com.leandromeda.rumo.ui.components.tintColor
+import com.leandromeda.rumo.ui.theme.LocalRumoDarkTheme
 import com.leandromeda.rumo.ui.theme.NegativeDark
 import com.leandromeda.rumo.ui.theme.NegativeLight
 import com.leandromeda.rumo.ui.theme.PositiveDark
@@ -134,11 +141,13 @@ fun TripDetailScreen(
     onAddParticipant: (String) -> Unit,
     onRemoveParticipant: (String) -> Unit,
     onSetCurrentUser: (String) -> Unit,
+    canEditTrip: Boolean = false,
+    onEditTripDetails: (name: String, destination: String, currency: String) -> Unit = { _, _, _ -> },
     forcedTab: Int? = null
 ) {
     val trip = state.trip ?: return
     val context = LocalContext.current
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalRumoDarkTheme.current
     val positiveColor = if (darkTheme) PositiveDark else PositiveLight
     val negativeColor = if (darkTheme) NegativeDark else NegativeLight
     val listState = rememberLazyListState()
@@ -151,6 +160,7 @@ fun TripDetailScreen(
     }
     var expenseFilter by remember { mutableStateOf(ExpenseFilter.ALL) }
     var showMenu by remember { mutableStateOf(false) }
+    var showEditTripDialog by remember { mutableStateOf(false) }
     var showDeleteTripDialog by remember { mutableStateOf(false) }
 
     val participantById = remember(state.participants) {
@@ -201,9 +211,9 @@ fun TripDetailScreen(
             it is ExpenseListRow.ExpenseItem && it.expense.id == highlight.expenseId
         }
         if (rowIdx >= 0) {
-            // Keep Hero card + summary visible for top-most items; scroll down for older edited items
+            // Keep Hero card + visual insights visible for top-most items; scroll down for older edited items
             val isTopItem = rowIdx <= 1
-            val targetIndex = if (isTopItem) 0 else rowIdx + 3
+            val targetIndex = if (isTopItem) 0 else rowIdx + 4
             listState.animateScrollToItem(index = targetIndex)
         }
     }
@@ -265,6 +275,14 @@ fun TripDetailScreen(
                     }
                 },
                 actions = {
+                    if (canEditTrip) {
+                        IconButton(onClick = { showEditTripDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Editar viagem"
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenSyncHub) {
                         Icon(
                             imageVector = Icons.Rounded.Sync,
@@ -277,6 +295,16 @@ fun TripDetailScreen(
                             Icon(Icons.Rounded.MoreVert, contentDescription = "Mais opções")
                         }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            if (canEditTrip) {
+                                DropdownMenuItem(
+                                    text = { Text("Editar viagem") },
+                                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                    onClick = {
+                                        showMenu = false
+                                        showEditTripDialog = true
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Compartilhar resumo") },
                                 leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
@@ -497,6 +525,15 @@ fun TripDetailScreen(
                         }
                     }
 
+                    if (filteredExpenses.isNotEmpty()) {
+                        item(key = "visual_insights") {
+                            TripVisualInsightsCard(
+                                expenses = filteredExpenses,
+                                currencyCode = trip.currencyCode
+                            )
+                        }
+                    }
+
                     if (expenseRows.isEmpty()) {
                         item {
                             MinimalCard {
@@ -571,9 +608,19 @@ fun TripDetailScreen(
                             Spacer(modifier = Modifier.height(8.dp))
 
                             if (state.summary.settlements.isEmpty()) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.illus_settled_celebration),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(148.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(vertical = 8.dp)
+                                    modifier = Modifier.padding(vertical = 4.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.CheckCircleOutline,
@@ -660,6 +707,11 @@ fun TripDetailScreen(
                     }
 
                     item {
+                        val maxRefCents = remember(state.summary.participantBalances) {
+                            state.summary.participantBalances.maxOfOrNull {
+                                maxOf(it.paidCents, it.shareCents)
+                            } ?: 1L
+                        }
                         MinimalCard {
                             Text(
                                 text = "Saldo por participante",
@@ -705,6 +757,17 @@ fun TripDetailScreen(
                                                 color = netColor,
                                                 maxLines = 1,
                                                 softWrap = false
+                                            )
+                                        }
+                                        if (bal.paidCents > 0L || bal.shareCents > 0L) {
+                                            ParticipantPaidVsShareBar(
+                                                balance = bal,
+                                                maxReferenceCents = maxRefCents,
+                                                paidBarColor = if (bal.netCents < 0L) {
+                                                    negativeColor
+                                                } else {
+                                                    MaterialTheme.colorScheme.primary
+                                                }
                                             )
                                         }
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
@@ -766,6 +829,19 @@ fun TripDetailScreen(
                 }
             }
         }
+    }
+
+    if (showEditTripDialog && canEditTrip) {
+        EditTripDialog(
+            initialName = trip.name,
+            initialDestination = trip.destination,
+            initialCurrency = trip.currencyCode,
+            onDismiss = { showEditTripDialog = false },
+            onSave = { name, destination, currency ->
+                showEditTripDialog = false
+                onEditTripDetails(name, destination, currency)
+            }
+        )
     }
 
     if (showDeleteTripDialog) {

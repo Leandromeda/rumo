@@ -308,4 +308,70 @@ class TripSyncEngineTest {
         assertEquals("Almoço atualizado pelo autor", acceptedAuthorMerge.mergedSharedExpenses.first().title)
         assertEquals(11_000L, acceptedAuthorMerge.mergedSharedExpenses.first().amountCents)
     }
+
+    @Test
+    fun tripDetailsEdit_creatorOnlyAndProtectedAgainstPeerExpenseTimestamps() {
+        val creatorId = "dev-creator"
+        val friendId = "dev-friend"
+
+        val creatorTrip = Trip(
+            id = "t1",
+            name = "Floripa 2026",
+            destination = "Florianópolis, SC",
+            currencyCode = "BRL",
+            syncCode = "RUMO-1111-2222",
+            createdAt = 10L,
+            updatedAt = 50L,
+            isCreatorDevice = true,
+            creatorDeviceId = creatorId,
+            tripDetailsUpdatedAt = 50L
+        )
+        val friendTrip = creatorTrip.copy(
+            name = "Floripa",
+            destination = "SC",
+            updatedAt = 100L, // friend added a newer expense later!
+            isCreatorDevice = false,
+            tripDetailsUpdatedAt = 10L
+        )
+
+        // Creator can edit details; friend cannot
+        assertTrue(com.leandromeda.rumo.domain.model.ExpensePermissions.canEditTripDetails(creatorTrip, creatorId))
+        assertEquals(
+            false,
+            com.leandromeda.rumo.domain.model.ExpensePermissions.canEditTripDetails(friendTrip, friendId)
+        )
+
+        val p1 = Participant("p1", "t1", "Criador", 0, true, 1L)
+        val p2 = Participant("p2", "t1", "Amigo", 1, false, 1L)
+
+        // 1. Friend pushes payload with newer updatedAt (100L) but older tripDetailsUpdatedAt (10L):
+        // Creator's renamed trip must NOT be reverted!
+        val friendPayload = TripSyncEngine.buildOutgoingPayload(friendTrip, listOf(p1, p2), emptyList())
+        val mergedOnCreator = TripSyncEngine.merge(
+            localTrip = creatorTrip,
+            localParticipants = listOf(p1, p2),
+            localExpenses = emptyList(),
+            incoming = friendPayload,
+            preferredUserName = "Criador",
+            localDeviceId = creatorId
+        )
+        assertEquals("Floripa 2026", mergedOnCreator.mergedTrip.name)
+        assertEquals("Florianópolis, SC", mergedOnCreator.mergedTrip.destination)
+        assertEquals(50L, mergedOnCreator.mergedTrip.tripDetailsUpdatedAt)
+
+        // 2. Creator pushes payload with tripDetailsUpdatedAt = 50L to friend:
+        // Friend receives the updated trip name & destination even though friend's trip.updatedAt was 100L!
+        val creatorPayload = TripSyncEngine.buildOutgoingPayload(creatorTrip, listOf(p1, p2), emptyList(), localDeviceId = creatorId)
+        val mergedOnFriend = TripSyncEngine.merge(
+            localTrip = friendTrip,
+            localParticipants = listOf(p1, p2),
+            localExpenses = emptyList(),
+            incoming = creatorPayload,
+            preferredUserName = "Amigo",
+            localDeviceId = friendId
+        )
+        assertEquals("Floripa 2026", mergedOnFriend.mergedTrip.name)
+        assertEquals("Florianópolis, SC", mergedOnFriend.mergedTrip.destination)
+        assertEquals(50L, mergedOnFriend.mergedTrip.tripDetailsUpdatedAt)
+    }
 }

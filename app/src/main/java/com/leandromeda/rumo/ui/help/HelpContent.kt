@@ -80,11 +80,12 @@ object HelpContent {
         HelpTopic(
             id = "trips_profile",
             title = "Viagens, Perfil e Participantes",
-            subtitle = "Criação de viagens, moeda e gerenciamento do grupo",
+            subtitle = "Criação, edição pelo criador, moeda e gerenciamento do grupo",
             icon = Icons.Rounded.Explore,
             bullets = listOf(
                 "No primeiro acesso você informa seu nome — ele aparece automaticamente como seu perfil nas novas viagens.",
                 "Crie quantas viagens quiser com nome, destino, moeda (BRL, USD, EUR etc.) e lista inicial de amigos.",
+                "Editar detalhes da viagem: quem criou a viagem pode alterar o nome, o destino e a moeda a qualquer momento pelo ícone de lápis ou pelo menu \"Editar viagem\" no topo da viagem — as mudanças são sincronizadas com os colegas.",
                 "Você pode adicionar amigos antes mesmo de eles instalarem o app: quando sincronizarem depois, os nomes iguais são vinculados automaticamente.",
                 "Na aba Pessoas dentro da viagem você pode adicionar/remover participantes e definir qual participante representa \"Você\" neste aparelho."
             ),
@@ -131,23 +132,24 @@ object HelpContent {
         ),
         HelpTopic(
             id = "group_by_day",
-            title = "Organização por Dia e Data Opcional",
-            subtitle = "Seus gastos sempre organizados dia a dia com subtotais",
+            title = "Gráficos Visuais e Organização por Dia",
+            subtitle = "Resumo visual por categoria/dia e subtotais diários automáticos",
             icon = Icons.Rounded.CalendarToday,
             bullets = listOf(
-                "Na aba Gastos da viagem, todos os lançamentos ficam sempre organizados automaticamente por data (Hoje, Ontem e datas anteriores), exibindo o subtotal de cada dia.",
-                "Você não precisa preencher data ao registrar um gasto — o app usa Hoje automaticamente.",
-                "Se quiser lançar uma conta de outro dia, basta tocar no botão discreto de data na parte inferior da tela de registro."
+                "No topo da aba Gastos, o cartão recolhível \"Resumo visual\" exibe um gráfico de rosca por categoria (com cores, percentuais e valores) e um gráfico de barras por dia quando a viagem tiver gastos em 2 ou mais dias.",
+                "Os gráficos respeitam o filtro ativo (Todos, Compartilhados ou Particulares) em tempo real.",
+                "Todos os lançamentos ficam sempre organizados automaticamente por data (Hoje, Ontem e datas anteriores), exibindo o subtotal de cada dia.",
+                "Você não precisa preencher data ao registrar um gasto — o app usa Hoje automaticamente, e você pode escolher outra data no botão discreto ao final do formulário."
             )
         ),
         HelpTopic(
             id = "settlements",
-            title = "Acertos Automáticos",
-            subtitle = "Quem deve para quem com o mínimo de transferências",
+            title = "Acertos Automáticos e Comparativos",
+            subtitle = "Quem deve para quem com barras visuais e o mínimo de transferências",
             icon = Icons.Rounded.AccountBalanceWallet,
             bullets = listOf(
-                "O cartão de resumo mostra o total compartilhado, seus gastos particulares, quanto você já pagou e seu saldo final (a receber ou a pagar).",
-                "A aba Acertos lista o balanço individual de cada amigo e calcula o menor número possível de transferências para quitar toda a viagem.",
+                "O cartão de resumo mostra o total compartilhado, seus gastos particulares, sua cota na viagem e seu saldo final (a receber ou a pagar).",
+                "A aba Acertos lista o balanço individual de cada amigo com barras comparativas entre quanto cada pessoa pagou e sua cota na viagem, além de calcular o menor número de transferências para quitar tudo.",
                 "Você pode compartilhar o resumo da viagem por WhatsApp ou outro mensageiro pelo menu superior."
             )
         ),
@@ -166,15 +168,15 @@ object HelpContent {
         ),
         HelpTopic(
             id = "settings_receipt_photos",
-            title = "Ajustes e Sincronização de Fotos de Notas",
-            subtitle = "Controle de dados, tema e regras de quem criou a viagem",
+            title = "Tema Claro/Escuro, Ajustes e Fotos de Notas",
+            subtitle = "Aparência (Sistema, Claro ou Escuro), dados e regras do criador",
             icon = Icons.Rounded.Settings,
             bullets = listOf(
+                "Aparência e Tema: o Rumo acompanha o tema do seu sistema por padrão, e você pode alternar livremente entre Sistema, Claro ou Escuro em Ajustes > Aparência.",
                 "A sincronização de fotos anexadas das notas vem desativada por padrão para economizar internet e armazenamento.",
                 "Você pode habilitá-la em Ajustes > Sincronizar fotos das notas fiscais (as fotos são compactadas em WebP e criptografadas ponta a ponta).",
                 "Em viagens compartilhadas, prevalece sempre a configuração escolhida por quem criou a viagem.",
-                "O link oficial da nota fiscal (QR Code SEFAZ) e a lista de itens são sempre sincronizados por serem leves e úteis para conferência do grupo.",
-                "Em Ajustes você também escolhe o tema (Sistema, Claro ou Escuro) e pode configurar um servidor relay próprio."
+                "O link oficial da nota fiscal (QR Code SEFAZ) e a lista de itens são sempre sincronizados por serem leves e úteis para conferência do grupo."
             )
         )
     )
@@ -183,7 +185,7 @@ object HelpContent {
         TutorialStep(
             target = TutorialTarget.TRIPS_HOME,
             title = "1. Sua central de viagens",
-            description = "Aqui ficam todas as suas viagens. Cada cartão mostra o total compartilhado, seus gastos particulares e quantas pessoas participam.",
+            description = "Aqui ficam todas as suas viagens. Cada cartão mostra o total compartilhado, seus gastos particulares com barra proporcional e quantas pessoas participam.",
             actionHint = "No topo você também pode entrar na viagem de um amigo usando o ícone de link.",
             icon = Icons.Rounded.Explore
         ),
@@ -191,13 +193,13 @@ object HelpContent {
             target = TutorialTarget.CREATE_TRIP_GUIDE,
             title = "2. Crie sua primeira viagem",
             description = "Toque em \"Nova viagem\" (ou no botão abaixo) para informar o nome da viagem, o destino, a moeda e o nome dos amigos que vão com você.",
-            actionHint = "Você pode adicionar mais amigos depois ou convidá-los pelo código de sincronização.",
+            actionHint = "Quem cria a viagem pode editar o nome, destino e moeda depois a qualquer momento.",
             icon = Icons.Rounded.AddCircleOutline
         ),
         TutorialStep(
             target = TutorialTarget.TRIP_EXPENSES,
-            title = "3. Gastos organizados por dia",
-            description = "Dentro da viagem, veja o resumo financeiro no topo, filtre por Compartilhados ou Particulares e acompanhe todos os lançamentos já organizados por data com subtotais diários.",
+            title = "3. Gráficos e gastos por dia",
+            description = "Dentro da viagem, veja o resumo financeiro, os gráficos por categoria e por dia no \"Resumo visual\", e todos os lançamentos organizados por data com subtotais diários.",
             actionHint = "Gastos lidos por QR Code exibem o selo clicável \"Nota SEFAZ\" direto no cartão.",
             icon = Icons.Rounded.CalendarToday,
             requiresTripNote = "Crie sua primeira viagem para explorar esta tela ao vivo."
@@ -213,7 +215,7 @@ object HelpContent {
         TutorialStep(
             target = TutorialTarget.TRIP_SETTLEMENTS,
             title = "5. Acertos automáticos",
-            description = "Na aba Acertos, o Rumo mostra o saldo de cada participante e calcula o menor número de transferências para quitar todas as contas.",
+            description = "Na aba Acertos, o Rumo mostra o saldo de cada participante com barras visuais (Pagou × Cota) e calcula o menor número de transferências para quitar todas as contas.",
             actionHint = "Sem planilhas: todos veem exatamente quem paga quanto e para quem.",
             icon = Icons.Rounded.AccountBalanceWallet,
             requiresTripNote = "Abra qualquer viagem e toque na aba Acertos."
@@ -228,8 +230,8 @@ object HelpContent {
         ),
         TutorialStep(
             target = TutorialTarget.SETTINGS_OVERVIEW,
-            title = "7. Ajustes, fotos das notas e Ajuda",
-            description = "Aqui você personaliza seu nome, tema e decide se deseja sincronizar fotos das notas nas viagens que criar (desativado por padrão). E pode voltar à Ajuda sempre que quiser!",
+            title = "7. Tema, Ajustes e Ajuda",
+            description = "Aqui você personaliza seu nome, escolhe o tema (Sistema, Claro ou Escuro) e decide se deseja sincronizar fotos das notas nas viagens que criar (desativado por padrão).",
             actionHint = "Pronto! Você já conhece tudo o que o Rumo faz.",
             icon = Icons.Rounded.Settings
         )

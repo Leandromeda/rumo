@@ -142,6 +142,20 @@ class RumoViewModel(
         }
     }
 
+    fun updateTripDetails(
+        tripId: String,
+        name: String,
+        destination: String,
+        currencyCode: String
+    ) {
+        viewModelScope.launch {
+            val updated = repository.updateTripDetails(tripId, name, destination, currencyCode)
+            if (updated && preferences.value.autoInternetSync) {
+                launch { repository.syncTripOverInternet(tripId) }
+            }
+        }
+    }
+
     fun deleteTrip(tripId: String, onDeleted: () -> Unit = {}) {
         viewModelScope.launch {
             repository.deleteTrip(tripId)

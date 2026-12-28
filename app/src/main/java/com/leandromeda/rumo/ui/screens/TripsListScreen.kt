@@ -1,5 +1,6 @@
 package com.leandromeda.rumo.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,13 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
@@ -49,13 +51,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.leandromeda.rumo.R
 import com.leandromeda.rumo.domain.model.SyncTransport
 import com.leandromeda.rumo.domain.model.TripOverview
 import com.leandromeda.rumo.ui.components.Formatters
 import com.leandromeda.rumo.ui.components.MinimalCard
+import com.leandromeda.rumo.ui.components.SharedPrivateProportionBar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -298,6 +305,14 @@ private fun TripOverviewCard(
             }
         }
 
+        if (overview.sharedTotalCents + overview.privateTotalCents > 0L) {
+            Spacer(modifier = Modifier.height(10.dp))
+            SharedPrivateProportionBar(
+                sharedCents = overview.sharedTotalCents,
+                privateCents = overview.privateTotalCents
+            )
+        }
+
         if (trip.lastSyncedAt != null && trip.lastSyncTransport != null) {
             Spacer(modifier = Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -330,34 +345,32 @@ private fun EmptyTripsState(
     onTutorialClick: () -> Unit
 ) {
     Column(
-        modifier = modifier,
+        modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
+        Spacer(modifier = Modifier.height(16.dp))
+        Image(
+            painter = painterResource(id = R.drawable.illus_empty_trips),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(72.dp)
+                .fillMaxWidth()
+                .height(176.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Explore,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(36.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(20.dp))
+        )
+        Spacer(modifier = Modifier.height(22.dp))
         Text(
             text = "Suas viagens em ordem",
-            style = MaterialTheme.typography.headlineSmall
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = "Registre gastos compartilhados com amigos (com sincronização via Internet ou Bluetooth) e acompanhe seus gastos particulares no mesmo lugar.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 8.dp)
         )
         Spacer(modifier = Modifier.height(24.dp))
@@ -390,5 +403,6 @@ private fun EmptyTripsState(
             Spacer(modifier = Modifier.width(6.dp))
             Text("Ver mini tutorial passo a passo")
         }
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }

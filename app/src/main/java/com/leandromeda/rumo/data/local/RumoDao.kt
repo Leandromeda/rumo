@@ -31,6 +31,18 @@ interface RumoDao {
     @Query("UPDATE trips SET updatedAt = :updatedAt WHERE id = :tripId")
     suspend fun updateTripUpdatedAt(tripId: String, updatedAt: Long)
 
+    @Query(
+        "UPDATE trips SET name = :name, destination = :destination, currencyCode = :currencyCode, " +
+            "tripDetailsUpdatedAt = :updatedAt, updatedAt = :updatedAt WHERE id = :tripId"
+    )
+    suspend fun updateTripDetails(
+        tripId: String,
+        name: String,
+        destination: String,
+        currencyCode: String,
+        updatedAt: Long
+    )
+
     @Query("DELETE FROM trips WHERE id = :tripId")
     suspend fun deleteTripById(tripId: String)
 

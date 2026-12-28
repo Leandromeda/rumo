@@ -56,6 +56,7 @@ object TripSyncEngine {
             syncReceiptImages = trip.syncReceiptImages,
             syncReceiptImagesUpdatedAt = trip.syncReceiptImagesUpdatedAt,
             creatorDeviceId = effectiveCreatorId,
+            tripDetailsUpdatedAt = trip.tripDetailsUpdatedAt,
             participants = participants.map { p ->
                 SyncParticipantDto(
                     id = p.id,
@@ -134,8 +135,15 @@ object TripSyncEngine {
             else -> ""
         }
 
+        val incomingDetailsNewer = localTrip != null && incoming.tripDetailsUpdatedAt > localTrip.tripDetailsUpdatedAt
+        val legacyMetadataNewer = localTrip != null &&
+            incoming.tripDetailsUpdatedAt == 0L &&
+            localTrip.tripDetailsUpdatedAt == 0L &&
+            incoming.updatedAt > localTrip.updatedAt
+
         val tripMetadataUpdated = localTrip == null ||
-            incoming.updatedAt > localTrip.updatedAt ||
+            incomingDetailsNewer ||
+            legacyMetadataNewer ||
             photoPolicyUpdated ||
             (localTrip.creatorDeviceId.isBlank() && effectiveCreatorDeviceId.isNotBlank())
 
@@ -150,19 +158,23 @@ object TripSyncEngine {
                 updatedAt = incoming.updatedAt,
                 isCreatorDevice = effectiveCreatorDeviceId.isNotBlank() && effectiveCreatorDeviceId == localDeviceId,
                 creatorDeviceId = effectiveCreatorDeviceId,
+                tripDetailsUpdatedAt = incoming.tripDetailsUpdatedAt,
                 syncReceiptImages = effectiveSyncReceiptImages,
                 syncReceiptImagesUpdatedAt = effectiveSyncReceiptImagesUpdatedAt
             )
         } else {
-            val base = if (incoming.updatedAt > localTrip.updatedAt) {
+            val base = if (incomingDetailsNewer || legacyMetadataNewer) {
                 localTrip.copy(
                     name = incoming.name,
                     destination = incoming.destination,
                     currencyCode = incoming.currencyCode,
-                    updatedAt = incoming.updatedAt
+                    tripDetailsUpdatedAt = maxOf(localTrip.tripDetailsUpdatedAt, incoming.tripDetailsUpdatedAt),
+                    updatedAt = maxOf(localTrip.updatedAt, incoming.updatedAt)
                 )
             } else {
-                localTrip
+                localTrip.copy(
+                    updatedAt = maxOf(localTrip.updatedAt, incoming.updatedAt)
+                )
             }
             base.copy(
                 creatorDeviceId = effectiveCreatorDeviceId,

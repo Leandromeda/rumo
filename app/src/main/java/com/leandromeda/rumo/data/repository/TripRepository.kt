@@ -97,6 +97,7 @@ class TripRepository(
             updatedAt = now,
             isCreatorDevice = true,
             creatorDeviceId = localDeviceId,
+            tripDetailsUpdatedAt = now,
             syncReceiptImages = creatorPhotoSync,
             syncReceiptImagesUpdatedAt = now
         )
@@ -133,6 +134,30 @@ class TripRepository(
         }
         dao.upsertParticipants(participants)
         return trip.toDomain()
+    }
+
+    suspend fun updateTripDetails(
+        tripId: String,
+        name: String,
+        destination: String,
+        currencyCode: String
+    ): Boolean {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return false
+        val existing = dao.getTripById(tripId)?.toDomain() ?: return false
+        val localDeviceId = preferencesStore.state.value.deviceId
+        if (!com.leandromeda.rumo.domain.model.ExpensePermissions.canEditTripDetails(existing, localDeviceId)) {
+            return false
+        }
+        val now = System.currentTimeMillis()
+        dao.updateTripDetails(
+            tripId = tripId,
+            name = cleanName,
+            destination = destination.trim(),
+            currencyCode = currencyCode.ifBlank { existing.currencyCode },
+            updatedAt = now
+        )
+        return true
     }
 
     suspend fun deleteTrip(tripId: String) {
@@ -474,6 +499,7 @@ class TripRepository(
                 lastSyncTransport = transport.name,
                 isCreatorDevice = outcome.mergedTrip.isCreatorDevice,
                 creatorDeviceId = outcome.mergedTrip.creatorDeviceId,
+                tripDetailsUpdatedAt = outcome.mergedTrip.tripDetailsUpdatedAt,
                 syncReceiptImages = outcome.mergedTrip.syncReceiptImages,
                 syncReceiptImagesUpdatedAt = outcome.mergedTrip.syncReceiptImagesUpdatedAt
             )
@@ -551,6 +577,7 @@ class TripRepository(
         lastSyncTransport = lastSyncTransport?.let { runCatching { SyncTransport.valueOf(it) }.getOrNull() },
         isCreatorDevice = isCreatorDevice,
         creatorDeviceId = creatorDeviceId,
+        tripDetailsUpdatedAt = tripDetailsUpdatedAt,
         syncReceiptImages = syncReceiptImages,
         syncReceiptImagesUpdatedAt = syncReceiptImagesUpdatedAt
     )

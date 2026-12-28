@@ -183,10 +183,20 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                 val detailFlow = remember(tripId) { viewModel.observeTripDetail(tripId) }
                 val detailState by detailFlow.collectAsState(initial = TripDetailState())
                 val activeHighlight = savedExpenseHighlight?.takeIf { it.tripId == tripId }
+                val canEditTrip = detailState.trip?.let { trip ->
+                    com.leandromeda.rumo.domain.model.ExpensePermissions.canEditTripDetails(
+                        trip = trip,
+                        localDeviceId = preferences.deviceId
+                    )
+                } ?: false
 
                 TripDetailScreen(
                     state = detailState,
                     savedExpenseHighlight = activeHighlight,
+                    canEditTrip = canEditTrip,
+                    onEditTripDetails = { name, destination, currency ->
+                        viewModel.updateTripDetails(tripId, name, destination, currency)
+                    },
                     onClearSavedHighlight = viewModel::clearSavedExpenseHighlight,
                     onBack = { navController.popBackStack() },
                     onOpenSyncHub = { navController.navigate(Routes.syncHub(tripId)) },
