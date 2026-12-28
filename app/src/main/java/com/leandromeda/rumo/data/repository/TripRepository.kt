@@ -10,6 +10,7 @@ import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.Participant
+import com.leandromeda.rumo.domain.model.ReceiptItem
 import com.leandromeda.rumo.domain.model.SyncTransport
 import com.leandromeda.rumo.domain.model.Trip
 import com.leandromeda.rumo.domain.model.TripOverview
@@ -17,11 +18,13 @@ import com.leandromeda.rumo.sync.BluetoothSyncManager
 import com.leandromeda.rumo.sync.InternetSyncClient
 import com.leandromeda.rumo.sync.MergeStats
 import com.leandromeda.rumo.sync.SyncCrypto
+import com.leandromeda.rumo.sync.SyncReceiptItemDto
 import com.leandromeda.rumo.sync.SyncTripPayload
 import com.leandromeda.rumo.sync.TripSyncEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
 import java.util.UUID
 
 class TripRepository(
@@ -188,7 +191,9 @@ class TripRepository(
         paidByParticipantId: String,
         splitParticipantIds: List<String>,
         notes: String,
-        spentAt: Long
+        spentAt: Long,
+        receiptImagePath: String? = null,
+        receiptItems: List<ReceiptItem> = emptyList()
     ): Expense {
         val now = System.currentTimeMillis()
         val id = expenseId ?: UUID.randomUUID().toString()
@@ -214,7 +219,9 @@ class TripRepository(
             notes = notes.trim(),
             spentAt = spentAt,
             updatedAt = now,
-            deleted = false
+            deleted = false,
+            receiptImagePath = receiptImagePath,
+            receiptItemsJson = encodeReceiptItems(receiptItems)
         )
         dao.saveExpenseWithSplits(entity, finalSplitIds)
         if (visibility == ExpenseVisibility.SHARED) {
@@ -230,6 +237,8 @@ class TripRepository(
             paidByParticipantId = effectivePayerId,
             splitParticipantIds = finalSplitIds,
             notes = entity.notes,
+            receiptImagePath = receiptImagePath,
+            receiptItems = receiptItems,
             spentAt = spentAt,
             updatedAt = now
         )
@@ -430,7 +439,9 @@ class TripRepository(
                     notes = expense.notes,
                     spentAt = expense.spentAt,
                     updatedAt = expense.updatedAt,
-                    deleted = expense.deleted
+                    deleted = expense.deleted,
+                    receiptImagePath = expense.receiptImagePath,
+                    receiptItemsJson = encodeReceiptItems(expense.receiptItems)
                 ),
                 expense.splitParticipantIds
             )
@@ -441,6 +452,21 @@ class TripRepository(
 
     private suspend fun touchTrip(tripId: String, now: Long) {
         dao.updateTripUpdatedAt(tripId, now)
+    }
+
+    private fun encodeReceiptItems(items: List<ReceiptItem>): String {
+        if (items.isEmpty()) return "[]"
+        val dtos = items.map { SyncReceiptItemDto(it.id, it.name, it.amountCents) }
+        return TripSyncEngine.json.encodeToString(dtos)
+    }
+
+    private fun decodeReceiptItems(rawJson: String): List<ReceiptItem> {
+        if (rawJson.isBlank() || rawJson == "[]") return emptyList()
+        return runCatching {
+            TripSyncEngine.json.decodeFromString<List<SyncReceiptItemDto>>(rawJson).map {
+                ReceiptItem(id = it.id, name = it.name, amountCents = it.amountCents)
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun TripEntity.toDomain() = Trip(
@@ -476,6 +502,8 @@ class TripRepository(
         paidByParticipantId = expense.paidByParticipantId,
         splitParticipantIds = splits.map { it.participantId },
         notes = expense.notes,
+        receiptImagePath = expense.receiptImagePath,
+        receiptItems = decodeReceiptItems(expense.receiptItemsJson),
         spentAt = expense.spentAt,
         updatedAt = expense.updatedAt,
         deleted = expense.deleted

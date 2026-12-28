@@ -30,6 +30,13 @@ data class SyncParticipantDto(
 )
 
 @Serializable
+data class SyncReceiptItemDto(
+    val id: String,
+    val name: String,
+    val amountCents: Long
+)
+
+@Serializable
 data class SyncExpenseDto(
     val id: String,
     val title: String,
@@ -38,6 +45,7 @@ data class SyncExpenseDto(
     val paidByParticipantId: String,
     val splitParticipantIds: List<String>,
     val notes: String = "",
+    val receiptItems: List<SyncReceiptItemDto> = emptyList(),
     val spentAt: Long,
     val updatedAt: Long,
     val deleted: Boolean = false

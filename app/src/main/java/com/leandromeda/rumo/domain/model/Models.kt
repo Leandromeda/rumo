@@ -59,6 +59,12 @@ data class Participant(
     val deleted: Boolean = false
 )
 
+data class ReceiptItem(
+    val id: String,
+    val name: String,
+    val amountCents: Long
+)
+
 data class Expense(
     val id: String,
     val tripId: String,
@@ -69,6 +75,8 @@ data class Expense(
     val paidByParticipantId: String,
     val splitParticipantIds: List<String>,
     val notes: String = "",
+    val receiptImagePath: String? = null,
+    val receiptItems: List<ReceiptItem> = emptyList(),
     val spentAt: Long,
     val updatedAt: Long,
     val deleted: Boolean = false

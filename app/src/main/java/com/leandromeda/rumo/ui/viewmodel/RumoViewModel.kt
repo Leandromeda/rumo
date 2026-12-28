@@ -159,7 +159,9 @@ class RumoViewModel(
         paidByParticipantId: String,
         splitParticipantIds: List<String>,
         notes: String,
-        spentAt: Long
+        spentAt: Long,
+        receiptImagePath: String? = null,
+        receiptItems: List<com.leandromeda.rumo.domain.model.ReceiptItem> = emptyList()
     ) {
         viewModelScope.launch {
             val saved = repository.saveExpense(
@@ -172,7 +174,9 @@ class RumoViewModel(
                 paidByParticipantId = paidByParticipantId,
                 splitParticipantIds = splitParticipantIds,
                 notes = notes,
-                spentAt = spentAt
+                spentAt = spentAt,
+                receiptImagePath = receiptImagePath,
+                receiptItems = receiptItems
             )
             _savedExpenseHighlight.value = SavedExpenseHighlight(
                 tripId = tripId,

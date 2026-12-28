@@ -16,12 +16,15 @@ android {
         applicationId = "com.leandromeda.rumo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 8
+        versionName = "1.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
@@ -126,6 +129,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.mlkit.text.recognition)
+    implementation(libs.androidx.exifinterface)
 
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.ui.tooling)

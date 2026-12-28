@@ -133,7 +133,7 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                 editingExpenseId = null,
                 editingExpense = null,
                 onBack = { navController.popBackStack() },
-                onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt ->
+                onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt, receiptPath, receiptItems ->
                     viewModel.saveExpense(
                         tripId = tripId,
                         expenseId = id,
@@ -144,7 +144,9 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                         paidByParticipantId = payer,
                         splitParticipantIds = splits,
                         notes = notes,
-                        spentAt = spentAt
+                        spentAt = spentAt,
+                        receiptImagePath = receiptPath,
+                        receiptItems = receiptItems
                     )
                     navController.popBackStack()
                 }
@@ -171,7 +173,7 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                 editingExpenseId = expenseId,
                 editingExpense = editingExpense,
                 onBack = { navController.popBackStack() },
-                onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt ->
+                onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt, receiptPath, receiptItems ->
                     viewModel.saveExpense(
                         tripId = tripId,
                         expenseId = id,
@@ -182,7 +184,9 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                         paidByParticipantId = payer,
                         splitParticipantIds = splits,
                         notes = notes,
-                        spentAt = spentAt
+                        spentAt = spentAt,
+                        receiptImagePath = receiptPath,
+                        receiptItems = receiptItems
                     )
                     navController.popBackStack()
                 },

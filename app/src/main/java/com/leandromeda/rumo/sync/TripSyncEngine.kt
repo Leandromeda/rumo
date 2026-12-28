@@ -63,6 +63,13 @@ object TripSyncEngine {
                     paidByParticipantId = e.paidByParticipantId,
                     splitParticipantIds = e.splitParticipantIds,
                     notes = e.notes,
+                    receiptItems = e.receiptItems.map { item ->
+                        SyncReceiptItemDto(
+                            id = item.id,
+                            name = item.name,
+                            amountCents = item.amountCents
+                        )
+                    },
                     spentAt = e.spentAt,
                     updatedAt = e.updatedAt,
                     deleted = e.deleted
@@ -166,10 +173,10 @@ object TripSyncEngine {
 
             if (localAny == null) {
                 addedExpenses++
-                mergedSharedMap[remote.id] = remote.toDomain(mergedTrip.id)
+                mergedSharedMap[remote.id] = remote.toDomain(mergedTrip.id, localReceiptPath = null)
             } else if (remote.updatedAt > localAny.updatedAt) {
                 updatedExpenses++
-                mergedSharedMap[remote.id] = remote.toDomain(mergedTrip.id)
+                mergedSharedMap[remote.id] = remote.toDomain(mergedTrip.id, localReceiptPath = localAny.receiptImagePath)
             }
         }
 
@@ -186,7 +193,7 @@ object TripSyncEngine {
         )
     }
 
-    private fun SyncExpenseDto.toDomain(tripId: String): Expense = Expense(
+    private fun SyncExpenseDto.toDomain(tripId: String, localReceiptPath: String?): Expense = Expense(
         id = id,
         tripId = tripId,
         title = title,
@@ -196,6 +203,14 @@ object TripSyncEngine {
         paidByParticipantId = paidByParticipantId,
         splitParticipantIds = splitParticipantIds,
         notes = notes,
+        receiptImagePath = localReceiptPath,
+        receiptItems = receiptItems.map { item ->
+            com.leandromeda.rumo.domain.model.ReceiptItem(
+                id = item.id,
+                name = item.name,
+                amountCents = item.amountCents
+            )
+        },
         spentAt = spentAt,
         updatedAt = updatedAt,
         deleted = deleted

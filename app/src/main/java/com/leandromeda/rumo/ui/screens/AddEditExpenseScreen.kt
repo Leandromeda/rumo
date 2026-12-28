@@ -1,16 +1,24 @@
 package com.leandromeda.rumo.ui.screens
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,19 +34,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -53,31 +68,50 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.Participant
+import com.leandromeda.rumo.domain.model.ReceiptItem
+import com.leandromeda.rumo.receipt.ReceiptOcrManager
+import com.leandromeda.rumo.sync.SyncReceiptItemDto
+import com.leandromeda.rumo.sync.TripSyncEngine
 import com.leandromeda.rumo.ui.components.Formatters
+import com.leandromeda.rumo.ui.components.MinimalCard
 import com.leandromeda.rumo.ui.components.icon
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import java.io.File
+import java.util.UUID
 
 /**
- * Full-screen expense entry / edit form.
- * - Eliminates accidental swipe-to-dismiss while scrolling.
- * - Preserves every field across SHARED <-> PRIVATE switches using rememberSaveable
- *   and stable composition slots (AnimatedVisibility).
- * - Makes description optional: defaults to the selected category name when blank.
- * - Guards against accidental dismissal via Back / Close when data has been entered.
+ * Full-screen expense entry / edit form with optional receipt attachment & offline OCR:
+ * - Attach receipt from Camera or Gallery; offline ML Kit OCR extracts total + line items.
+ * - Line items can be added or excluded individually with automatic total recalculation.
+ * - Preserves every field across SHARED <-> PRIVATE switches and camera return via rememberSaveable.
+ * - Optional description defaults to the selected category label when blank.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -96,10 +130,14 @@ fun AddEditExpenseScreen(
         paidById: String,
         splitIds: List<String>,
         notes: String,
-        spentAt: Long
+        spentAt: Long,
+        receiptImagePath: String?,
+        receiptItems: List<ReceiptItem>
     ) -> Unit,
     onDelete: ((Expense) -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val defaultSelf = remember(participants) {
         participants.firstOrNull { it.isCurrentUser } ?: participants.firstOrNull()
     }
@@ -109,8 +147,6 @@ fun AddEditExpenseScreen(
         mutableStateOf<String?>(null)
     }
 
-    // Default visibility is SHARED (padrão). Keyed ONLY on editingExpenseId so toggling
-    // visibility or background participant updates NEVER resets user input.
     var visibilityName by rememberSaveable(editingExpenseId) {
         mutableStateOf(ExpenseVisibility.SHARED.name)
     }
@@ -132,9 +168,97 @@ fun AddEditExpenseScreen(
     var notes by rememberSaveable(editingExpenseId) {
         mutableStateOf("")
     }
+    var receiptImagePath by rememberSaveable(editingExpenseId) {
+        mutableStateOf<String?>(null)
+    }
+    var pendingCameraFilePath by rememberSaveable(editingExpenseId) {
+        mutableStateOf<String?>(null)
+    }
+    var receiptItemsJson by rememberSaveable(editingExpenseId) {
+        mutableStateOf("[]")
+    }
 
+    var isScanningReceipt by remember { mutableStateOf(false) }
+    var ocrStatusMessage by remember { mutableStateOf<String?>(null) }
+    var showFullReceiptDialog by remember { mutableStateOf(false) }
+    var showAddManualItemDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+
+    val receiptItems = remember(receiptItemsJson) { decodeItems(receiptItemsJson) }
+    fun setReceiptItems(items: List<ReceiptItem>) {
+        receiptItemsJson = encodeItems(items)
+    }
+
+    // Load preview bitmap off main thread
+    val receiptThumbnail by produceState<Bitmap?>(initialValue = null, receiptImagePath) {
+        value = receiptImagePath?.let { path ->
+            withContext(Dispatchers.IO) { ReceiptOcrManager.loadDisplayBitmap(path, maxDim = 900) }
+        }
+    }
+
+    fun runReceiptOcr(filePath: String) {
+        scope.launch {
+            isScanningReceipt = true
+            ocrStatusMessage = null
+            val result = ReceiptOcrManager.recognizeReceipt(filePath)
+            isScanningReceipt = false
+            result.fold(
+                onSuccess = { parsed ->
+                    val foundTotal = parsed.totalCents
+                    if (foundTotal != null && foundTotal > 0L) {
+                        amountText = Formatters.centsToEditableString(foundTotal)
+                    }
+                    if (parsed.items.isNotEmpty()) {
+                        setReceiptItems(parsed.items)
+                    }
+                    ocrStatusMessage = when {
+                        foundTotal != null && parsed.items.isNotEmpty() ->
+                            "Reconhecido: ${Formatters.currency(foundTotal, currencyCode)} · ${parsed.items.size} ${if (parsed.items.size == 1) "item" else "itens"}"
+                        foundTotal != null ->
+                            "Valor total reconhecido: ${Formatters.currency(foundTotal, currencyCode)}"
+                        parsed.items.isNotEmpty() ->
+                            "${parsed.items.size} itens encontrados na nota"
+                        else ->
+                            "Foto anexada · Não foi possível ler valores automaticamente"
+                    }
+                },
+                onFailure = {
+                    ocrStatusMessage = "Foto anexada · Preencha os valores manualmente"
+                }
+            )
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val path = pendingCameraFilePath
+        pendingCameraFilePath = null
+        if (success && !path.isNullOrBlank()) {
+            scope.launch {
+                val normalized = ReceiptOcrManager.normalizeCapturedFile(File(path))
+                normalized.onSuccess { cleanPath ->
+                    receiptImagePath = cleanPath
+                    runReceiptOcr(cleanPath)
+                }
+            }
+        }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val copied = ReceiptOcrManager.copyAndNormalizeGalleryImage(context, uri)
+                copied.onSuccess { cleanPath ->
+                    receiptImagePath = cleanPath
+                    runReceiptOcr(cleanPath)
+                }
+            }
+        }
+    }
 
     // Hydrate once when editing an existing expense
     LaunchedEffect(editingExpense) {
@@ -146,6 +270,8 @@ fun AddEditExpenseScreen(
             paidById = editingExpense.paidByParticipantId
             selectedSplitIds = editingExpense.splitParticipantIds
             notes = editingExpense.notes
+            receiptImagePath = editingExpense.receiptImagePath
+            setReceiptItems(editingExpense.receiptItems)
             hydratedForId = editingExpense.id
         }
     }
@@ -171,18 +297,22 @@ fun AddEditExpenseScreen(
     val category = ExpenseCategory.fromNameOrDefault(categoryName)
 
     val parsedCents = Formatters.parseAmountToCents(amountText)
-    // Description is optional: only a positive amount is required!
+    val itemsSumCents = remember(receiptItems) { receiptItems.sumOf { it.amountCents } }
+
     val canSave = parsedCents != null && parsedCents > 0L &&
         (visibility == ExpenseVisibility.PRIVATE || (paidById.isNotBlank() && selectedSplitIds.isNotEmpty()))
 
     val hasUnsavedChanges = if (editingExpense == null) {
-        amountText.isNotBlank() || title.isNotBlank() || notes.isNotBlank()
+        amountText.isNotBlank() || title.isNotBlank() || notes.isNotBlank() ||
+            receiptImagePath != null || receiptItems.isNotEmpty()
     } else {
         amountText != Formatters.centsToEditableString(editingExpense.amountCents) ||
             title != editingExpense.title ||
             notes != editingExpense.notes ||
             visibility != editingExpense.visibility ||
-            category != editingExpense.category
+            category != editingExpense.category ||
+            receiptImagePath != editingExpense.receiptImagePath ||
+            receiptItems != editingExpense.receiptItems
     }
 
     fun requestExit() {
@@ -190,6 +320,18 @@ fun AddEditExpenseScreen(
             showDiscardDialog = true
         } else {
             onBack()
+        }
+    }
+
+    fun removeReceiptItem(item: ReceiptItem) {
+        val updated = receiptItems.filterNot { it.id == item.id }
+        setReceiptItems(updated)
+        val newSum = updated.sumOf { it.amountCents }
+        val current = parsedCents
+        if (current != null && current > item.amountCents) {
+            amountText = Formatters.centsToEditableString(current - item.amountCents)
+        } else if (newSum > 0L) {
+            amountText = Formatters.centsToEditableString(newSum)
         }
     }
 
@@ -256,7 +398,9 @@ fun AddEditExpenseScreen(
                                 effectivePayer,
                                 if (visibility == ExpenseVisibility.SHARED) selectedSplitIds else emptyList(),
                                 notes.trim(),
-                                editingExpense?.spentAt ?: System.currentTimeMillis()
+                                editingExpense?.spentAt ?: System.currentTimeMillis(),
+                                receiptImagePath,
+                                receiptItems
                             )
                         },
                         enabled = canSave,
@@ -341,6 +485,170 @@ fun AddEditExpenseScreen(
                 }
             }
 
+            // Optional Receipt Attachment + Offline OCR Card
+            MinimalCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.ReceiptLong,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "Nota fiscal (opcional)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Lê valor total e itens automaticamente",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (receiptImagePath == null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val (file, uri) = ReceiptOcrManager.createCameraCaptureTarget(context)
+                                pendingCameraFilePath = file.absolutePath
+                                cameraLauncher.launch(uri)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Câmera")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                galleryLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Galeria")
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 64.dp, height = 82.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { showFullReceiptDialog = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val bmp = receiptThumbnail
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "Nota fiscal anexada",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.ReceiptLong,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Toque na foto para ampliar",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { receiptImagePath?.let(::runReceiptOcr) },
+                                    enabled = !isScanningReceipt,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.DocumentScanner,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Ler nota", style = MaterialTheme.typography.labelSmall)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        receiptImagePath = null
+                                        ocrStatusMessage = null
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "Remover",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (isScanningReceipt) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = "Reconhecendo valor e itens da nota...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                } else if (!ocrStatusMessage.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = ocrStatusMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { input ->
@@ -360,7 +668,112 @@ fun AddEditExpenseScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Categories right after Value for fast 2-tap registration (Amount -> Category -> Save!)
+            // Itemized Receipt Breakdown (shown when items exist or receipt attached)
+            AnimatedVisibility(
+                visible = receiptItems.isNotEmpty() || receiptImagePath != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                MinimalCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Itens da nota (${receiptItems.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (itemsSumCents > 0L) {
+                                Text(
+                                    text = "Soma dos itens: ${Formatters.currency(itemsSumCents, currencyCode)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = { showAddManualItemDialog = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Item", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    if (receiptItems.isEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Nenhum item listado. Você pode adicionar itens manualmente se quiser detalhar a nota.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            receiptItems.forEach { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = item.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = Formatters.currency(item.amountCents, currencyCode),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    IconButton(
+                                        onClick = { removeReceiptItem(item) },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Excluir item",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (itemsSumCents > 0L && parsedCents != itemsSumCents) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    amountText = Formatters.centsToEditableString(itemsSumCents)
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Usar soma dos itens (${Formatters.currency(itemsSumCents, currencyCode)})",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Categories
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Categoria",
@@ -504,6 +917,61 @@ fun AddEditExpenseScreen(
         }
     }
 
+    if (showAddManualItemDialog) {
+        AddReceiptItemDialog(
+            currencyCode = currencyCode,
+            onDismiss = { showAddManualItemDialog = false },
+            onAdd = { itemName, itemCents ->
+                showAddManualItemDialog = false
+                val updated = receiptItems + ReceiptItem(
+                    id = UUID.randomUUID().toString(),
+                    name = itemName,
+                    amountCents = itemCents
+                )
+                setReceiptItems(updated)
+                val current = parsedCents
+                if (current == null || current == 0L) {
+                    amountText = Formatters.centsToEditableString(updated.sumOf { it.amountCents })
+                }
+            }
+        )
+    }
+
+    if (showFullReceiptDialog && receiptThumbnail != null) {
+        Dialog(
+            onDismissRequest = { showFullReceiptDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f))
+                    .clickable { showFullReceiptDialog = false }
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    bitmap = receiptThumbnail!!.asImageBitmap(),
+                    contentDescription = "Nota fiscal ampliada",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+                IconButton(
+                    onClick = { showFullReceiptDialog = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 24.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Fechar",
+                        tint = Color.White
+                    )
+                }
+            }
+        }
+    }
+
     if (showDiscardDialog) {
         AlertDialog(
             onDismissRequest = { showDiscardDialog = false },
@@ -551,6 +1019,86 @@ fun AddEditExpenseScreen(
             }
         )
     }
+}
+
+@Composable
+private fun AddReceiptItemDialog(
+    currencyCode: String,
+    onDismiss: () -> Unit,
+    onAdd: (name: String, amountCents: Long) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    val parsed = Formatters.parseAmountToCents(amount)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        title = { Text("Adicionar item") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Item") },
+                    placeholder = { Text("Ex.: Água mineral") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Next
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { input ->
+                        if (input.all { it.isDigit() || it == ',' || it == '.' }) amount = input
+                    },
+                    label = { Text("Valor ($currencyCode)") },
+                    placeholder = { Text("0,00") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Done
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cents = parsed ?: return@Button
+                    onAdd(name.trim(), cents)
+                },
+                enabled = name.isNotBlank() && parsed != null && parsed > 0L
+            ) {
+                Text("Adicionar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+private fun encodeItems(items: List<ReceiptItem>): String {
+    if (items.isEmpty()) return "[]"
+    val dtos = items.map { SyncReceiptItemDto(it.id, it.name, it.amountCents) }
+    return TripSyncEngine.json.encodeToString(dtos)
+}
+
+private fun decodeItems(rawJson: String): List<ReceiptItem> {
+    if (rawJson.isBlank() || rawJson == "[]") return emptyList()
+    return runCatching {
+        TripSyncEngine.json.decodeFromString<List<SyncReceiptItemDto>>(rawJson).map {
+            ReceiptItem(id = it.id, name = it.name, amountCents = it.amountCents)
+        }
+    }.getOrDefault(emptyList())
 }
 
 internal fun resolveExpenseTitle(rawTitle: String, category: ExpenseCategory): String =

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
@@ -798,6 +799,39 @@ private fun ExpenseRowCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+
+        if (!expense.receiptImagePath.isNullOrBlank() || expense.receiptItems.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            val receiptSummary = buildList {
+                if (!expense.receiptImagePath.isNullOrBlank()) add("Nota anexada")
+                if (expense.receiptItems.isNotEmpty()) {
+                    val count = expense.receiptItems.size
+                    add("$count ${if (count == 1) "item" else "itens"}")
+                }
+            }.joinToString(" · ")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ReceiptLong,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = receiptSummary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
