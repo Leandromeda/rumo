@@ -107,4 +107,36 @@ class BalanceCalculatorTest {
             com.leandromeda.rumo.ui.screens.resolveExpenseTitle("  Posto Ipiranga ", ExpenseCategory.FUEL)
         )
     }
+
+    @Test
+    fun paidByAllEqually_countsInTotalsAndQuotas_withZeroPendingSettlement() {
+        val eu = person("p1", "Leandro", self = true)
+        val ana = person("p2", "Ana")
+
+        // Odd cents (R$ 100,01) split equally and already settled by both -> zero debt!
+        val settledDinner = Expense(
+            id = "e-settled",
+            tripId = "t1",
+            title = "Jantar dividido na hora",
+            amountCents = 10_001L,
+            category = ExpenseCategory.FOOD,
+            visibility = ExpenseVisibility.SHARED,
+            paidByParticipantId = com.leandromeda.rumo.domain.model.ExpensePayer.SPLIT_SETTLED_ALL,
+            splitParticipantIds = listOf(eu.id, ana.id),
+            spentAt = 10L,
+            updatedAt = 10L
+        )
+
+        val summary = BalanceCalculator.computeTripSummary(
+            participants = listOf(eu, ana),
+            expenses = listOf(settledDinner)
+        )
+
+        assertEquals(10_001L, summary.sharedTotalCents)
+        assertEquals(5_001L, summary.mySharedQuotaCents)
+        assertEquals(5_001L, summary.mySharedPaidCents)
+        assertEquals(0L, summary.myNetBalanceCents)
+        assertTrue(summary.settlements.isEmpty())
+        assertTrue(summary.participantBalances.all { it.netCents == 0L })
+    }
 }

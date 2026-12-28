@@ -79,12 +79,14 @@ object HelpContent {
     val topics: List<HelpTopic> = listOf(
         HelpTopic(
             id = "trips_profile",
-            title = "Viagens, Perfil e Participantes",
-            subtitle = "Criação, edição pelo criador, moeda e gerenciamento do grupo",
+            title = "Viagens, Período, Roteiro e Participantes",
+            subtitle = "Criação, edição pelo criador, datas automáticas e rota ida e volta",
             icon = Icons.Rounded.Explore,
             bullets = listOf(
                 "No primeiro acesso você informa seu nome — ele aparece automaticamente como seu perfil nas novas viagens.",
                 "Crie quantas viagens quiser com nome, destino, moeda (BRL, USD, EUR etc.) e lista inicial de amigos.",
+                "Período automático da viagem: o Rumo identifica de que dia a que dia foi a viagem com base no primeiro e no último dia de gasto registrado, exibindo o intervalo e a duração em dias no topo da viagem e na lista inicial.",
+                "Roteiro Ida e Volta (aba Rota): informe a partida, quantas cidades de passagem quiser (na ida e, se desejar, cidades diferentes na volta) e o destino com busca gratuita (OpenStreetMap), mapa interativo com traçado por rodovias (OSRM), distância/tempo estimados e atalho gratuito para abrir a navegação no Google Maps.",
                 "Editar detalhes da viagem: quem criou a viagem pode alterar o nome, o destino e a moeda a qualquer momento pelo ícone de lápis ou pelo menu \"Editar viagem\" no topo da viagem — as mudanças são sincronizadas com os colegas.",
                 "Você pode adicionar amigos antes mesmo de eles instalarem o app: quando sincronizarem depois, os nomes iguais são vinculados automaticamente.",
                 "Na aba Pessoas dentro da viagem você pode adicionar/remover participantes e definir qual participante representa \"Você\" neste aparelho."
@@ -94,10 +96,11 @@ object HelpContent {
         HelpTopic(
             id = "shared_vs_private",
             title = "Gastos Compartilhados vs. Particulares",
-            subtitle = "Divisão em grupo ou monitoramento individual privado",
+            subtitle = "Divisão em grupo, gasto já quitado por ambos/todos ou controle individual",
             icon = Icons.Rounded.Groups,
             bullets = listOf(
                 "Compartilhado (padrão): entra no rateio da viagem, atualiza os acertos e é sincronizado com os colegas.",
+                "Ambos / Todos pagaram (quitado): na opção \"Pago por\", você pode escolher \"Ambos pagaram (quitado)\" (ou \"Todos pagaram (quitado)\") para registrar um gasto dividido igualmente e já pago por cada pessoa — ele entra no total da viagem, na sua cota e nos gráficos, sem gerar saldo pendente nos acertos.",
                 "Permissão de edição: apenas quem registrou o gasto ou quem criou a viagem pode editar ou excluir um gasto compartilhado. Os demais colegas abrem o registro em modo somente leitura (podendo conferir itens, ampliar a foto e abrir a Nota SEFAZ).",
                 "Particular: serve para acompanhar seus gastos pessoais da viagem; fica salvo apenas no seu celular e nunca é enviado na sincronização.",
                 "A descrição é opcional — se ficar em branco, o app usa automaticamente o nome da categoria escolhida.",

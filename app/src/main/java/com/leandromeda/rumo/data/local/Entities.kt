@@ -22,7 +22,9 @@ data class TripEntity(
     val creatorDeviceId: String = "",
     val tripDetailsUpdatedAt: Long = 0L,
     val syncReceiptImages: Boolean = false,
-    val syncReceiptImagesUpdatedAt: Long = 0L
+    val syncReceiptImagesUpdatedAt: Long = 0L,
+    val routeJson: String = "",
+    val routeUpdatedAt: Long = 0L
 )
 
 @Entity(

@@ -6,6 +6,7 @@ import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.Participant
 import com.leandromeda.rumo.domain.model.ReceiptItem
 import com.leandromeda.rumo.domain.model.Trip
+import com.leandromeda.rumo.domain.model.TripRoute
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -33,6 +34,16 @@ object TripSyncEngine {
         encodeDefaults = true
     }
 
+    fun encodeRoute(route: TripRoute): String =
+        if (!route.hasAnyPoint) "" else json.encodeToString(route)
+
+    fun decodeRoute(rawJson: String): TripRoute =
+        if (rawJson.isBlank()) {
+            TripRoute()
+        } else {
+            runCatching { json.decodeFromString<TripRoute>(rawJson) }.getOrDefault(TripRoute())
+        }
+
     fun buildOutgoingPayload(
         trip: Trip,
         participants: List<Participant>,
@@ -57,6 +68,8 @@ object TripSyncEngine {
             syncReceiptImagesUpdatedAt = trip.syncReceiptImagesUpdatedAt,
             creatorDeviceId = effectiveCreatorId,
             tripDetailsUpdatedAt = trip.tripDetailsUpdatedAt,
+            routeJson = encodeRoute(trip.route),
+            routeUpdatedAt = trip.routeUpdatedAt,
             participants = participants.map { p ->
                 SyncParticipantDto(
                     id = p.id,
@@ -141,9 +154,22 @@ object TripSyncEngine {
             localTrip.tripDetailsUpdatedAt == 0L &&
             incoming.updatedAt > localTrip.updatedAt
 
+        val incomingRouteNewer = localTrip != null && incoming.routeUpdatedAt > localTrip.routeUpdatedAt
+        val effectiveRoute = when {
+            localTrip == null -> decodeRoute(incoming.routeJson)
+            incomingRouteNewer -> decodeRoute(incoming.routeJson)
+            else -> localTrip.route
+        }
+        val effectiveRouteUpdatedAt = when {
+            localTrip == null -> incoming.routeUpdatedAt
+            incomingRouteNewer -> incoming.routeUpdatedAt
+            else -> localTrip.routeUpdatedAt
+        }
+
         val tripMetadataUpdated = localTrip == null ||
             incomingDetailsNewer ||
             legacyMetadataNewer ||
+            incomingRouteNewer ||
             photoPolicyUpdated ||
             (localTrip.creatorDeviceId.isBlank() && effectiveCreatorDeviceId.isNotBlank())
 
@@ -160,7 +186,9 @@ object TripSyncEngine {
                 creatorDeviceId = effectiveCreatorDeviceId,
                 tripDetailsUpdatedAt = incoming.tripDetailsUpdatedAt,
                 syncReceiptImages = effectiveSyncReceiptImages,
-                syncReceiptImagesUpdatedAt = effectiveSyncReceiptImagesUpdatedAt
+                syncReceiptImagesUpdatedAt = effectiveSyncReceiptImagesUpdatedAt,
+                route = effectiveRoute,
+                routeUpdatedAt = effectiveRouteUpdatedAt
             )
         } else {
             val base = if (incomingDetailsNewer || legacyMetadataNewer) {
@@ -179,7 +207,9 @@ object TripSyncEngine {
             base.copy(
                 creatorDeviceId = effectiveCreatorDeviceId,
                 syncReceiptImages = effectiveSyncReceiptImages,
-                syncReceiptImagesUpdatedAt = effectiveSyncReceiptImagesUpdatedAt
+                syncReceiptImagesUpdatedAt = effectiveSyncReceiptImagesUpdatedAt,
+                route = effectiveRoute,
+                routeUpdatedAt = effectiveRouteUpdatedAt
             )
         }
 

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -101,6 +102,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.leandromeda.rumo.domain.logic.ExpenseDayGrouper
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
+import com.leandromeda.rumo.domain.model.ExpensePayer
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.Participant
 import com.leandromeda.rumo.domain.model.ReceiptItem
@@ -360,7 +362,7 @@ fun AddEditExpenseScreen(
     LaunchedEffect(participants) {
         if (participants.isNotEmpty()) {
             val validIds = participants.map { it.id }.toSet()
-            if (paidById.isBlank() || paidById !in validIds) {
+            if (paidById.isBlank() || (paidById !in validIds && !ExpensePayer.isPaidByAllEqually(paidById))) {
                 paidById = defaultSelf?.id ?: participants.first().id
             }
             val stillValidSplits = selectedSplitIds.filter { it in validIds }
@@ -391,6 +393,8 @@ fun AddEditExpenseScreen(
             notes != editingExpense.notes ||
             visibility != editingExpense.visibility ||
             category != editingExpense.category ||
+            paidById != editingExpense.paidByParticipantId ||
+            selectedSplitIds.toSet() != editingExpense.splitParticipantIds.toSet() ||
             receiptImagePath != editingExpense.receiptImagePath ||
             receiptUrl != editingExpense.receiptUrl ||
             receiptItems != editingExpense.receiptItems ||
@@ -1040,6 +1044,7 @@ fun AddEditExpenseScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val isPaidByAll = ExpensePayer.isPaidByAllEqually(paidById)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1054,6 +1059,33 @@ fun AddEditExpenseScreen(
                                     }
                                 )
                             }
+                            if (participants.size >= 2) {
+                                val settledLabel = if (selectedSplitIds.size <= 2) {
+                                    "Ambos pagaram (quitado)"
+                                } else {
+                                    "Todos pagaram (quitado)"
+                                }
+                                FilterChip(
+                                    selected = isPaidByAll,
+                                    onClick = { if (canEdit) paidById = ExpensePayer.SPLIT_SETTLED_ALL },
+                                    enabled = canEdit || isPaidByAll,
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DoneAll,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = { Text(settledLabel) }
+                                )
+                            }
+                        }
+                        if (isPaidByAll) {
+                            Text(
+                                text = "Dividido igualmente entre os selecionados e já quitado — entra no total e nos gráficos sem gerar saldo pendente nos acertos.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
 

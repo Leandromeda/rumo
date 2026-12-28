@@ -53,4 +53,44 @@ class ExpenseDayGrouperTest {
         assertEquals(earlier, groups[2].date)
         assertEquals(2_000L, groups[2].totalCents)
     }
+
+    @Test
+    fun computeTripDateRange_formatsSameDaySameMonthCrossMonthAndCrossYear() {
+        val singleDay = ExpenseDayGrouper.computeTripDateRange(
+            listOf(expenseOn("1", LocalDate.of(2026, 12, 28), 14, 1_000L)),
+            ZoneOffset.UTC
+        )!!
+        assertEquals(1, singleDay.totalDays)
+        assertEquals("28 dez 2026", singleDay.label)
+
+        val sameMonth = ExpenseDayGrouper.computeTripDateRange(
+            listOf(
+                expenseOn("1", LocalDate.of(2026, 12, 24), 10, 1_000L),
+                expenseOn("2", LocalDate.of(2026, 12, 28), 18, 2_000L)
+            ),
+            ZoneOffset.UTC
+        )!!
+        assertEquals(5, sameMonth.totalDays)
+        assertEquals("24 a 28 dez 2026", sameMonth.label)
+
+        val crossMonth = ExpenseDayGrouper.computeTripDateRange(
+            listOf(
+                expenseOn("1", LocalDate.of(2026, 11, 28), 10, 1_000L),
+                expenseOn("2", LocalDate.of(2026, 12, 3), 18, 2_000L)
+            ),
+            ZoneOffset.UTC
+        )!!
+        assertEquals(6, crossMonth.totalDays)
+        assertEquals("28 nov a 03 dez 2026", crossMonth.label)
+
+        val crossYear = ExpenseDayGrouper.computeTripDateRange(
+            listOf(
+                expenseOn("1", LocalDate.of(2026, 12, 29), 10, 1_000L),
+                expenseOn("2", LocalDate.of(2027, 1, 3), 18, 2_000L)
+            ),
+            ZoneOffset.UTC
+        )!!
+        assertEquals(6, crossYear.totalDays)
+        assertEquals("29 dez 2026 a 03 jan 2027", crossYear.label)
+    }
 }

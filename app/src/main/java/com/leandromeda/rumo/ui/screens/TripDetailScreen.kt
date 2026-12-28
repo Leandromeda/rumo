@@ -34,10 +34,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
@@ -85,12 +87,16 @@ import com.leandromeda.rumo.R
 import com.leandromeda.rumo.domain.logic.ExpenseDayGrouper
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
+import com.leandromeda.rumo.domain.model.ExpensePayer
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.Participant
+import com.leandromeda.rumo.domain.model.TripRoute
+import com.leandromeda.rumo.route.TripRouteClient
 import com.leandromeda.rumo.ui.components.Formatters
 import com.leandromeda.rumo.ui.components.MinimalCard
 import com.leandromeda.rumo.ui.components.ParticipantAvatar
 import com.leandromeda.rumo.ui.components.ParticipantPaidVsShareBar
+import com.leandromeda.rumo.ui.components.TripRouteSection
 import com.leandromeda.rumo.ui.components.TripVisualInsightsCard
 import com.leandromeda.rumo.ui.components.VisibilityBadge
 import com.leandromeda.rumo.ui.components.icon
@@ -143,6 +149,7 @@ fun TripDetailScreen(
     onSetCurrentUser: (String) -> Unit,
     canEditTrip: Boolean = false,
     onEditTripDetails: (name: String, destination: String, currency: String) -> Unit = { _, _, _ -> },
+    onSaveRoute: (TripRoute) -> Unit = {},
     forcedTab: Int? = null
 ) {
     val trip = state.trip ?: return
@@ -165,6 +172,10 @@ fun TripDetailScreen(
 
     val participantById = remember(state.participants) {
         state.participants.associateBy { it.id }
+    }
+
+    val tripDateRange = remember(state.expenses) {
+        ExpenseDayGrouper.computeTripDateRange(state.expenses)
     }
 
     val filteredExpenses = remember(state.expenses, expenseFilter) {
@@ -222,6 +233,19 @@ fun TripDetailScreen(
         val sb = StringBuilder()
         sb.appendLine("Resumo da viagem: ${trip.name}")
         if (trip.destination.isNotBlank()) sb.appendLine("Destino: ${trip.destination}")
+        if (tripDateRange != null) {
+            val daysText = "${tripDateRange.totalDays} ${if (tripDateRange.totalDays == 1) "dia" else "dias"}"
+            sb.appendLine("Período: ${tripDateRange.label} ($daysText)")
+        }
+        if (trip.route.hasCompleteRoute) {
+            val originName = trip.route.origin!!.name
+            val destName = trip.route.destination!!.name
+            val stopsPart = if (trip.route.outboundStops.isNotEmpty()) {
+                " → ${trip.route.outboundStops.joinToString(" → ") { it.name }}"
+            } else ""
+            val distPart = trip.route.totalDistanceMeters?.let { " (${TripRouteClient.formatDistance(it)})" }.orEmpty()
+            sb.appendLine("Roteiro: $originName$stopsPart → $destName$distPart")
+        }
         sb.appendLine("Código Rumo: ${trip.syncCode}")
         sb.appendLine()
         sb.appendLine("Total compartilhado: ${Formatters.currency(state.summary.sharedTotalCents, trip.currencyCode)}")
@@ -366,6 +390,75 @@ fun TripDetailScreen(
             // Hero Financial Summary Card
             item {
                 MinimalCard {
+                    if (tripDateRange != null || trip.route.hasCompleteRoute) {
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (tripDateRange != null) {
+                                val daysLabel = "${tripDateRange.totalDays} ${if (tripDateRange.totalDays == 1) "dia" else "dias"}"
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CalendarToday,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "${tripDateRange.label} · $daysLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                            if (trip.route.hasCompleteRoute) {
+                                val routeChipLabel = buildString {
+                                    append(trip.route.origin!!.name.substringBefore(","))
+                                    append(if (trip.route.isRoundTrip) " ⇄ " else " → ")
+                                    append(trip.route.destination!!.name.substringBefore(","))
+                                    trip.route.totalDistanceMeters?.let { dist ->
+                                        append(" · ")
+                                        append(TripRouteClient.formatDistance(dist))
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                        .clickable { selectedTab = 2 }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Route,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = routeChipLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
                     Text(
                         text = "Total compartilhado",
                         style = MaterialTheme.typography.labelMedium,
@@ -490,15 +583,21 @@ fun TripDetailScreen(
 
             // Tab Switcher
             item {
-                val tabs = listOf("Gastos", "Acerto", "Pessoas")
+                val tabs = listOf("Gastos", "Acerto", "Rota", "Pessoas")
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     tabs.forEachIndexed { idx, label ->
                         SegmentedButton(
                             selected = selectedTab == idx,
                             onClick = { selectedTab = idx },
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size)
+                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
+                            icon = {}
                         ) {
-                            Text(label)
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -817,6 +916,17 @@ fun TripDetailScreen(
                 }
 
                 2 -> {
+                    // Route Tab (Partida, Cidades de passagem, Destino, Ida e Volta)
+                    item {
+                        TripRouteSection(
+                            tripDestinationHint = trip.destination,
+                            savedRoute = trip.route,
+                            onSaveRoute = onSaveRoute
+                        )
+                    }
+                }
+
+                3 -> {
                     // Participants Tab
                     item {
                         ParticipantsSection(
@@ -1084,16 +1194,33 @@ private fun ExpenseRowCard(
             ) {
                 VisibilityBadge(visibility = expense.visibility)
                 Spacer(modifier = Modifier.width(8.dp))
-                val detail = if (expense.visibility == ExpenseVisibility.SHARED) {
-                    val count = expense.splitParticipantIds.size.coerceAtLeast(1)
-                    "$payerName · $count ${if (count == 1) "pessoa" else "pessoas"}"
-                } else {
-                    "Só neste aparelho"
+                val isPaidByAll = expense.visibility == ExpenseVisibility.SHARED &&
+                    ExpensePayer.isPaidByAllEqually(expense.paidByParticipantId)
+                if (isPaidByAll) {
+                    Icon(
+                        imageVector = Icons.Rounded.DoneAll,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+                val detail = when {
+                    isPaidByAll -> {
+                        val count = expense.splitParticipantIds.size.coerceAtLeast(2)
+                        if (count == 2) "Ambos pagaram · Quitado" else "Todos pagaram ($count) · Quitado"
+                    }
+                    expense.visibility == ExpenseVisibility.SHARED -> {
+                        val count = expense.splitParticipantIds.size.coerceAtLeast(1)
+                        "$payerName · $count ${if (count == 1) "pessoa" else "pessoas"}"
+                    }
+                    else -> "Só neste aparelho"
                 }
                 Text(
                     text = detail,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isPaidByAll) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (isPaidByAll) FontWeight.Medium else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

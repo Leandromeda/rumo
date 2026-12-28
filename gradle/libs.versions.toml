@@ -15,6 +15,7 @@ mlkitTextRecognition = "16.0.1"
 playServicesCodeScanner = "16.1.0"
 jsoup = "1.18.3"
 exifinterface = "1.3.7"
+osmdroid = "6.1.20"
 junit = "4.13.2"
 
 [libraries]
@@ -44,6 +45,7 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
 play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "playServicesCodeScanner" }
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
+osmdroid = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 

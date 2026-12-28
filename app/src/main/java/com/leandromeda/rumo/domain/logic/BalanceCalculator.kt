@@ -1,6 +1,7 @@
 package com.leandromeda.rumo.domain.logic
 
 import com.leandromeda.rumo.domain.model.Expense
+import com.leandromeda.rumo.domain.model.ExpensePayer
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.Participant
 import com.leandromeda.rumo.domain.model.ParticipantBalance
@@ -13,6 +14,7 @@ import kotlin.math.min
  * - Handles exact integer cent splitting without rounding drift.
  * - Strictly separates SHARED expenses (group balances & settlements) from
  *   PRIVATE expenses (individual tracking only).
+ * - Supports "paid by all equally (already settled)" expenses via [ExpensePayer.SPLIT_SETTLED_ALL].
  * - Simplifies group debts into the minimum set of transfers.
  */
 object BalanceCalculator {
@@ -59,11 +61,6 @@ object BalanceCalculator {
         val activeIds = activeParticipants.map { it.id }.toSet()
 
         for (expense in sharedExpenses) {
-            if (expense.paidByParticipantId in activeIds) {
-                paidByMap[expense.paidByParticipantId] =
-                    (paidByMap[expense.paidByParticipantId] ?: 0L) + expense.amountCents
-            }
-
             val validSplitTargets = expense.splitParticipantIds
                 .filter { it in activeIds }
                 .ifEmpty {
@@ -74,6 +71,16 @@ object BalanceCalculator {
             val splitMap = splitAmountEvenly(expense.amountCents, validSplitTargets)
             splitMap.forEach { (pid, share) ->
                 shareByMap[pid] = (shareByMap[pid] ?: 0L) + share
+            }
+
+            if (ExpensePayer.isPaidByAllEqually(expense.paidByParticipantId)) {
+                // Everyone in the split paid their exact equal share -> net debt impact = 0
+                splitMap.forEach { (pid, share) ->
+                    paidByMap[pid] = (paidByMap[pid] ?: 0L) + share
+                }
+            } else if (expense.paidByParticipantId in activeIds) {
+                paidByMap[expense.paidByParticipantId] =
+                    (paidByMap[expense.paidByParticipantId] ?: 0L) + expense.amountCents
             }
         }
 

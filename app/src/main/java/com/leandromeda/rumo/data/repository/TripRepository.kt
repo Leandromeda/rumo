@@ -57,7 +57,9 @@ class TripRepository(
                     sharedExpenseCount = shared.size,
                     privateExpenseCount = priv.size,
                     sharedTotalCents = shared.sumOf { it.amountCents },
-                    privateTotalCents = priv.sumOf { it.amountCents }
+                    privateTotalCents = priv.sumOf { it.amountCents },
+                    firstExpenseAt = tripExpenses.minOfOrNull { it.spentAt },
+                    lastExpenseAt = tripExpenses.maxOfOrNull { it.spentAt }
                 )
             }
         }
@@ -160,6 +162,20 @@ class TripRepository(
         return true
     }
 
+    suspend fun updateTripRoute(
+        tripId: String,
+        route: com.leandromeda.rumo.domain.model.TripRoute
+    ): Boolean {
+        dao.getTripById(tripId) ?: return false
+        val now = System.currentTimeMillis()
+        dao.updateTripRoute(
+            tripId = tripId,
+            routeJson = TripSyncEngine.encodeRoute(route),
+            updatedAt = now
+        )
+        return true
+    }
+
     suspend fun deleteTrip(tripId: String) {
         dao.deleteTripById(tripId)
     }
@@ -250,7 +266,11 @@ class TripRepository(
         }
         val finalSplitIds = if (visibility == ExpenseVisibility.SHARED) {
             splitParticipantIds.distinct().ifEmpty {
-                listOfNotNull(effectivePayerId.takeIf { it.isNotBlank() })
+                if (com.leandromeda.rumo.domain.model.ExpensePayer.isPaidByAllEqually(effectivePayerId)) {
+                    dao.getParticipantsForTrip(tripId).filterNot { it.deleted }.map { it.id }
+                } else {
+                    listOfNotNull(effectivePayerId.takeIf { it.isNotBlank() })
+                }
             }
         } else {
             emptyList()
@@ -501,7 +521,9 @@ class TripRepository(
                 creatorDeviceId = outcome.mergedTrip.creatorDeviceId,
                 tripDetailsUpdatedAt = outcome.mergedTrip.tripDetailsUpdatedAt,
                 syncReceiptImages = outcome.mergedTrip.syncReceiptImages,
-                syncReceiptImagesUpdatedAt = outcome.mergedTrip.syncReceiptImagesUpdatedAt
+                syncReceiptImagesUpdatedAt = outcome.mergedTrip.syncReceiptImagesUpdatedAt,
+                routeJson = TripSyncEngine.encodeRoute(outcome.mergedTrip.route),
+                routeUpdatedAt = outcome.mergedTrip.routeUpdatedAt
             )
         )
 
@@ -579,7 +601,9 @@ class TripRepository(
         creatorDeviceId = creatorDeviceId,
         tripDetailsUpdatedAt = tripDetailsUpdatedAt,
         syncReceiptImages = syncReceiptImages,
-        syncReceiptImagesUpdatedAt = syncReceiptImagesUpdatedAt
+        syncReceiptImagesUpdatedAt = syncReceiptImagesUpdatedAt,
+        route = TripSyncEngine.decodeRoute(routeJson),
+        routeUpdatedAt = routeUpdatedAt
     )
 
     private fun ParticipantEntity.toDomain() = Participant(

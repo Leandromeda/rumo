@@ -197,6 +197,9 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                     onEditTripDetails = { name, destination, currency ->
                         viewModel.updateTripDetails(tripId, name, destination, currency)
                     },
+                    onSaveRoute = { route ->
+                        viewModel.updateTripRoute(tripId, route)
+                    },
                     onClearSavedHighlight = viewModel::clearSavedExpenseHighlight,
                     onBack = { navController.popBackStack() },
                     onOpenSyncHub = { navController.navigate(Routes.syncHub(tripId)) },

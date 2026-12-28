@@ -156,6 +156,18 @@ class RumoViewModel(
         }
     }
 
+    fun updateTripRoute(
+        tripId: String,
+        route: com.leandromeda.rumo.domain.model.TripRoute
+    ) {
+        viewModelScope.launch {
+            val updated = repository.updateTripRoute(tripId, route)
+            if (updated && preferences.value.autoInternetSync) {
+                launch { repository.syncTripOverInternet(tripId) }
+            }
+        }
+    }
+
     fun deleteTrip(tripId: String, onDeleted: () -> Unit = {}) {
         viewModelScope.launch {
             repository.deleteTrip(tripId)

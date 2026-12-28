@@ -202,6 +202,12 @@ private fun TripOverviewCard(
     onClick: () -> Unit
 ) {
     val trip = overview.trip
+    val dateRange = remember(overview.firstExpenseAt, overview.lastExpenseAt) {
+        com.leandromeda.rumo.domain.logic.ExpenseDayGrouper.computeDateRangeFromTimestamps(
+            firstMillis = overview.firstExpenseAt,
+            lastMillis = overview.lastExpenseAt
+        )
+    }
     MinimalCard(onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -215,9 +221,13 @@ private fun TripOverviewCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (trip.destination.isNotBlank()) {
+                val metaSubtitle = listOfNotNull(
+                    trip.destination.takeIf { it.isNotBlank() },
+                    dateRange?.label
+                ).joinToString(" · ")
+                if (metaSubtitle.isNotBlank()) {
                     Text(
-                        text = trip.destination,
+                        text = metaSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

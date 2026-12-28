@@ -1,5 +1,7 @@
 package com.leandromeda.rumo.domain.model
 
+import kotlinx.serialization.Serializable
+
 enum class ExpenseVisibility {
     SHARED,
     PRIVATE
@@ -37,6 +39,59 @@ enum class ThemeMode(val labelPt: String) {
     }
 }
 
+@Serializable
+data class RoutePoint(
+    val id: String = "",
+    val name: String,
+    val subtitle: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null
+) {
+    val hasCoordinates: Boolean
+        get() = latitude != null && longitude != null
+}
+
+@Serializable
+data class TripRoute(
+    val origin: RoutePoint? = null,
+    val outboundStops: List<RoutePoint> = emptyList(),
+    val destination: RoutePoint? = null,
+    val isRoundTrip: Boolean = true,
+    val sameReturnRoute: Boolean = true,
+    val returnStops: List<RoutePoint> = emptyList(),
+    val outboundDistanceMeters: Long? = null,
+    val outboundDurationSeconds: Long? = null,
+    val outboundPolyline: String? = null,
+    val returnDistanceMeters: Long? = null,
+    val returnDurationSeconds: Long? = null,
+    val returnPolyline: String? = null
+) {
+    val hasAnyPoint: Boolean
+        get() = origin != null || destination != null || outboundStops.isNotEmpty() || returnStops.isNotEmpty()
+
+    val hasCompleteRoute: Boolean
+        get() = origin != null && destination != null
+
+    val effectiveReturnStops: List<RoutePoint>
+        get() = if (sameReturnRoute) outboundStops.reversed() else returnStops
+
+    val totalDistanceMeters: Long?
+        get() = when {
+            outboundDistanceMeters == null -> null
+            !isRoundTrip -> outboundDistanceMeters
+            returnDistanceMeters != null -> outboundDistanceMeters + returnDistanceMeters
+            else -> outboundDistanceMeters * 2L
+        }
+
+    val totalDurationSeconds: Long?
+        get() = when {
+            outboundDurationSeconds == null -> null
+            !isRoundTrip -> outboundDurationSeconds
+            returnDurationSeconds != null -> outboundDurationSeconds + returnDurationSeconds
+            else -> outboundDurationSeconds * 2L
+        }
+}
+
 data class Trip(
     val id: String,
     val name: String,
@@ -51,7 +106,9 @@ data class Trip(
     val creatorDeviceId: String = "",
     val tripDetailsUpdatedAt: Long = 0L,
     val syncReceiptImages: Boolean = false,
-    val syncReceiptImagesUpdatedAt: Long = 0L
+    val syncReceiptImagesUpdatedAt: Long = 0L,
+    val route: TripRoute = TripRoute(),
+    val routeUpdatedAt: Long = 0L
 )
 
 data class Participant(
@@ -70,6 +127,18 @@ data class ReceiptItem(
     val amountCents: Long,
     val discountCents: Long = 0L
 )
+
+/**
+ * Special payer markers for shared expenses.
+ * Using a dedicated sentinel in [Expense.paidByParticipantId] preserves 100% Room & Sync backward compatibility.
+ */
+object ExpensePayer {
+    /** Every participant in [Expense.splitParticipantIds] paid their own equal share (divided & already settled). */
+    const val SPLIT_SETTLED_ALL = "__RUMO_SPLIT_SETTLED_ALL__"
+
+    fun isPaidByAllEqually(paidByParticipantId: String): Boolean =
+        paidByParticipantId == SPLIT_SETTLED_ALL
+}
 
 data class Expense(
     val id: String,
@@ -118,7 +187,9 @@ data class TripOverview(
     val sharedExpenseCount: Int,
     val privateExpenseCount: Int,
     val sharedTotalCents: Long,
-    val privateTotalCents: Long
+    val privateTotalCents: Long,
+    val firstExpenseAt: Long? = null,
+    val lastExpenseAt: Long? = null
 )
 
 data class ParticipantBalance(
