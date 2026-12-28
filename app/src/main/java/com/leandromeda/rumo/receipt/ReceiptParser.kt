@@ -30,27 +30,38 @@ data class ParsedReceipt(
  * Pure-Kotlin parser tailored for Brazilian receipts (NFC-e, SAT, cupom fiscal, restaurante,
  * supermercado, posto de combustível, farmácia).
  *
- * Features:
- * - Spatial bounding-box row reconstruction aligning left-column descriptions with right-column prices.
- * - Single-line and 2-line NFC-e item extraction.
- * - Automatic per-item discount recognition (dedicated discount lines below an item, negative
- *   club/promo lines, and inline item discounts) adjusting each item's net price.
- * - Automatic proportional global discount distribution when a footer discount reduces the
- *   invoice total below the gross sum of extracted items.
+ * Discount rule (OCR):
+ * - ONLY numbers explicitly preceded by a minus sign (`-`, `−`, `–`, `—`, optionally around `R$`)
+ *   are treated as discounts. Positive numbers (such as already-discounted item totals) are NEVER
+ *   treated as discounts.
+ * - Handles:
+ *   1. Dedicated discount lines right below an item (`DESCONTO -4,90`, `-4,90`, or
+ *      `DESCONTO -4,90  20,00` where `20,00` is the already-discounted net value).
+ *   2. Inline minus-preceded discounts on the item line (`ITEM 80,00 -10,00`,
+ *      `ITEM 80,00 -10,00 70,00`, `2 UN X 15,00 -3,00 27,00`, `2 UN X 15,00 30,00 -3,00`).
+ *   3. Footer global discounts preceded by minus (`DESCONTOS -10,00`) proportionally distributed
+ *      across items when items sum to the gross total and no per-item discounts were applied.
  */
 object ReceiptParser {
 
-    // Matches money amounts with optional leading/trailing minus or parentheses
+    internal data class SignedMoney(
+        val cents: Long,
+        val isNegative: Boolean,
+        val startIndex: Int,
+        val endIndex: Int
+    )
+
+    // Matches monetary amounts with optional PRECEDING minus sign (-, −, –, —) before or after R$
     private val SIGNED_MONEY_REGEX = Regex(
-        """(?:\(\s*)?(?<neg1>-)?\s*(?:R\$\s*)?(?<val>\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})(?!\d)\s*(?<neg2>-)?(?:\s*\))?"""
+        """(?<!\d)(?:(?<negBefore>[-−–—])\s*(?:R\$\s*)?|(?:R\$\s*)(?<negAfter>[-−–—])\s*|(?:R\$\s*))?(?<val>\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})(?!\d)"""
     )
     private val MONEY_REGEX = Regex("""(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})(?!\d)""")
     private val LEADING_SEQ_AND_BARCODE = Regex("""^\s*(?:\d{1,4}\s+)?(?:\d{8,14}\s+)?""")
     private val LEADING_ITEM_SEQ = Regex("""^\s*\d{2,4}\s+\S""")
     private val QTY_CALC_LINE = Regex("""(?i)^\s*\d+(?:[.,]\d+)?\s*(?:un|und|kg|g|l|ml|cx|pc|pct|lt|m)?\s*[x×*]\s*(?:R\$\s*)?\d+[.,]\d{2}""")
     private val INLINE_QTY_UNIT = Regex("""(?i)\b\d+(?:[.,]\d+)?\s*(?:un|und|kg|g|l|ml|cx|pc|pct|lt)?\s*[x×*]\s*(?:R\$\s*)?\d+[.,]\d{2}.*$""")
-    private val INLINE_DESC_TOKEN = Regex("""(?i)\b(?:desc(?:onto)?\.?|vlr\.?\s*desc\.?)\s*[:=-]?\s*-?\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})""")
-    private val ONLY_DIGITS_OR_SYMBOLS = Regex("""^[\d\s.,:/\-*#()]+$""")
+    private val TRAILING_DESC_LABEL = Regex("""(?i)\b(?:desc(?:onto)?\.?|vlr\.?\s*desc\.?|vl\.?\s*desc\.?)\s*[:=-]?\s*$""")
+    private val ONLY_DIGITS_OR_SYMBOLS = Regex("""^[\d\s.,:/\-−–—*#()]+$""")
 
     private val HIGH_PRIORITY_TOTAL_KEYS = listOf(
         "VALOR A PAGAR",
@@ -72,6 +83,7 @@ object ReceiptParser {
         "DESCONTO",
         "DESC.",
         "DESC ",
+        "DESC:",
         "VLR DESC",
         "VL DESC",
         "ECONOMIA",
@@ -110,12 +122,12 @@ object ReceiptParser {
 
     fun parseFromBoxes(boxes: List<OcrLineBox>): ParsedReceipt {
         val rows = reconstructVisualRows(boxes)
-        return parseFromRows(rows)
+        return parseFromRows(rows, allowFallbackMaxTotal = true)
     }
 
-    fun parseFromText(rawText: String): ParsedReceipt {
+    fun parseFromText(rawText: String, allowFallbackMaxTotal: Boolean = true): ParsedReceipt {
         val rows = rawText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        return parseFromRows(rows)
+        return parseFromRows(rows, allowFallbackMaxTotal = allowFallbackMaxTotal)
     }
 
     internal fun reconstructVisualRows(boxes: List<OcrLineBox>): List<String> {
@@ -145,14 +157,32 @@ object ReceiptParser {
         }.filter { it.isNotBlank() }
     }
 
-    internal fun parseFromRows(rows: List<String>): ParsedReceipt {
+    internal fun parseFromRows(
+        rows: List<String>,
+        allowFallbackMaxTotal: Boolean = true
+    ): ParsedReceipt {
         val extraction = extractItemsAndFooterDiscount(rows)
         val explicitTotal = extractTotalCents(rows)
         var items = extraction.items
         val itemLevelDiscounts = items.sumOf { it.discountCents }
         val footerDiscount = extraction.footerDiscountCents
 
-        // If a global footer discount exists and wasn't already reflected per item,
+        // Self-check against explicit total: if per-item discounts were subtracted from lines
+        // that ALREADY showed net prices, gross sum (amount + discount) will equal explicitTotal
+        // while net sum equals explicitTotal - itemLevelDiscounts. Restore net amounts without losing discount info.
+        if (items.isNotEmpty() && itemLevelDiscounts > 0L && explicitTotal != null) {
+            val netSum = items.sumOf { it.amountCents }
+            val grossSum = items.sumOf { it.amountCents + it.discountCents }
+            if (abs(grossSum - explicitTotal) <= 5L && abs(netSum - explicitTotal) > 5L) {
+                items = items.map { item ->
+                    if (item.discountCents > 0L) {
+                        item.copy(amountCents = item.amountCents + item.discountCents)
+                    } else item
+                }
+            }
+        }
+
+        // If a global minus-preceded footer discount exists and wasn't already reflected per item,
         // distribute it proportionally across items when items sum to the gross total.
         if (
             items.isNotEmpty() &&
@@ -167,7 +197,9 @@ object ReceiptParser {
         }
 
         val sumItems = items.sumOf { it.amountCents }.takeIf { it > 0L }
-        val resolvedTotal = explicitTotal ?: sumItems ?: extractFallbackMaxCents(rows)
+        val resolvedTotal = explicitTotal
+            ?: sumItems
+            ?: if (allowFallbackMaxTotal) extractFallbackMaxCents(rows) else null
         val totalDiscounts = maxOf(items.sumOf { it.discountCents }, footerDiscount)
 
         return ParsedReceipt(
@@ -227,22 +259,27 @@ object ReceiptParser {
 
         for (i in rows.indices) {
             val norm = normalizeForMatch(rows[i])
-            if (norm.contains("QTD") || norm.contains("QUANT") || norm.contains("TRIBUT") || norm.contains("IMPOST") || norm.contains("DESCONTO")) {
+            if (norm.contains("QTD") || norm.contains("QUANT") || norm.contains("TRIBUT") || norm.contains("IMPOST")) {
+                continue
+            }
+            val isHighPriority = HIGH_PRIORITY_TOTAL_KEYS.any { norm.contains(it) }
+            if (norm.contains("DESCONTO") && !isHighPriority) {
                 continue
             }
 
             val priority = when {
-                HIGH_PRIORITY_TOTAL_KEYS.any { norm.contains(it) } -> 1
+                isHighPriority -> 1
                 norm == "TOTAL" || norm.startsWith("TOTAL ") || GENERAL_TOTAL_KEYS.any { norm.contains(it) } -> 2
                 norm.contains("SUBTOTAL") || norm.contains("SUB-TOTAL") -> 3
                 else -> continue
             }
 
-            val amountOnLine = extractLastMoneyCents(rows[i])
+            // Always pick the last POSITIVE (non-negative) monetary amount for the receipt total
+            val amountOnLine = extractLastPositiveMoneyCents(rows[i])
             val amount = amountOnLine ?: rows.getOrNull(i + 1)?.let { next ->
                 val nextNorm = normalizeForMatch(next)
                 if (!nextNorm.contains("TROCO") && !nextNorm.contains("TRIBUT") && !nextNorm.contains("DESCONTO")) {
-                    extractLastMoneyCents(next)
+                    extractLastPositiveMoneyCents(next)
                 } else null
             }
 
@@ -281,57 +318,116 @@ object ReceiptParser {
                 norm.contains("FORMA PAGAMENTO") ||
                 norm.contains("FORMA DE PAGAMENTO")
             ) {
-                if (result.isNotEmpty() || extractLastMoneyCents(row) != null) {
+                if (result.isNotEmpty() || extractLastPositiveMoneyCents(row) != null) {
                     inFooter = true
                     pendingDescription = null
+                    // Also check if a minus-preceded discount appears on this same footer row
+                    if (norm.contains("DESCONTO") || norm.contains("DESC.") || norm.contains("DESC ")) {
+                        val negDisc = extractSignedMoney(row).firstOrNull { it.isNegative }?.cents
+                        if (negDisc != null && negDisc > 0L) {
+                            footerDiscountCents = negDisc
+                        }
+                    }
                     continue
                 }
             }
 
-            // Inside footer: capture global discount line if present
+            // Inside footer: ONLY capture minus-preceded discount values
             if (inFooter) {
                 if (norm.contains("DESCONTO") || norm.startsWith("DESC.") || norm.startsWith("DESC ")) {
-                    val disc = extractSignedMoney(row).lastOrNull()?.first
-                    if (disc != null && disc > 0L) {
-                        footerDiscountCents = disc
+                    val negDisc = extractSignedMoney(row).firstOrNull { it.isNegative }?.cents
+                    if (negDisc != null && negDisc > 0L) {
+                        footerDiscountCents = negDisc
                     }
                 }
                 continue
             }
 
-            // Check explicit global discount line even before TOTAL
+            val signedAmounts = extractSignedMoney(row)
+
+            // Explicit global discount line before TOTAL — ONLY if value is preceded by minus sign
             if (GLOBAL_DISCOUNT_KEYS.any { norm.startsWith(it) || norm.contains(it) } && result.isNotEmpty()) {
-                val disc = extractSignedMoney(row).lastOrNull()?.first
-                if (disc != null && disc > 0L) {
-                    footerDiscountCents = disc
-                    pendingDescription = null
-                    continue
+                val negDisc = signedAmounts.firstOrNull { it.isNegative }?.cents
+                if (negDisc != null && negDisc > 0L) {
+                    footerDiscountCents = negDisc
+                }
+                pendingDescription = null
+                continue
+            }
+
+            // Dedicated per-item discount line immediately following a parsed item.
+            // STRICT RULE: Must contain a number explicitly preceded by `-`.
+            // Positive numbers (like the net total printed beside `-4,90`) are NEVER used as the discount!
+            val isQtyLine = QTY_CALC_LINE.containsMatchIn(row)
+            val startsWithItemSeq = LEADING_ITEM_SEQ.containsMatchIn(row)
+            val firstNeg = signedAmounts.firstOrNull { it.isNegative }
+
+            if (firstNeg != null && !isQtyLine && !startsWithItemSeq && pendingDescription == null && result.isNotEmpty()) {
+                val hasPositiveBeforeNeg = signedAmounts.any { !it.isNegative && it.startIndex < firstNeg.startIndex }
+                if (!hasPositiveBeforeNeg) {
+                    val prefixBeforeNeg = row.substring(0, firstNeg.startIndex).trim()
+                    val prefixNorm = normalizeForMatch(prefixBeforeNeg)
+                    val prefixHasNoLetters = !prefixBeforeNeg.any { it.isLetter() }
+                    val prefixHasDiscountKeyword = ITEM_DISCOUNT_KEYWORDS.any { prefixNorm.contains(it) }
+
+                    if (prefixHasNoLetters || prefixHasDiscountKeyword) {
+                        val discCents = firstNeg.cents
+                        val netAfter = signedAmounts
+                            .lastOrNull { !it.isNegative && it.startIndex > firstNeg.endIndex }
+                            ?.cents
+                        val lastIdx = result.lastIndex
+                        val lastItem = result[lastIdx]
+
+                        if (netAfter != null) {
+                            // Line shows BOTH `-discount` AND the net total (e.g. "DESC -4,90  20,00")
+                            when {
+                                abs((lastItem.amountCents - discCents) - netAfter) <= 2L -> {
+                                    result[lastIdx] = lastItem.copy(
+                                        amountCents = netAfter,
+                                        discountCents = lastItem.discountCents + discCents
+                                    )
+                                }
+                                abs(lastItem.amountCents - netAfter) <= 2L -> {
+                                    // Item line already had net price; record discount without double-subtracting
+                                    result[lastIdx] = lastItem.copy(
+                                        discountCents = lastItem.discountCents + discCents
+                                    )
+                                }
+                                discCents in 1L..lastItem.amountCents -> {
+                                    result[lastIdx] = lastItem.copy(
+                                        amountCents = (lastItem.amountCents - discCents).coerceAtLeast(0L),
+                                        discountCents = lastItem.discountCents + discCents
+                                    )
+                                }
+                            }
+                            pendingDescription = null
+                            continue
+                        } else if (discCents in 1L..lastItem.amountCents) {
+                            // Line shows ONLY `-discount` (e.g. "DESCONTO -4,90" or "-4,90")
+                            result[lastIdx] = lastItem.copy(
+                                amountCents = (lastItem.amountCents - discCents).coerceAtLeast(0L),
+                                discountCents = lastItem.discountCents + discCents
+                            )
+                            pendingDescription = null
+                            continue
+                        }
+                    }
                 }
             }
 
-            // Per-item discount line immediately following a parsed item
-            val signedAmounts = extractSignedMoney(row)
-            val isQtyLine = QTY_CALC_LINE.containsMatchIn(row)
-            val startsWithItemSeq = LEADING_ITEM_SEQ.containsMatchIn(row)
-            val isExplicitItemDiscount = ITEM_DISCOUNT_KEYWORDS.any { norm.contains(it) }
-            val startsWithDiscountKeyword = ITEM_DISCOUNT_KEYWORDS.any { norm.startsWith(it.trim()) }
-            val isStandaloneNegativeLine = signedAmounts.size == 1 && signedAmounts.first().second
-            val isDedicatedDiscountLine = !isQtyLine && !startsWithItemSeq && pendingDescription == null && (
-                isStandaloneNegativeLine ||
-                (isExplicitItemDiscount && (signedAmounts.size == 1 || startsWithDiscountKeyword))
-            )
-            if (isDedicatedDiscountLine && result.isNotEmpty() && signedAmounts.isNotEmpty()) {
-                val discCents = signedAmounts.last().first
-                val lastIdx = result.lastIndex
-                val lastItem = result[lastIdx]
-                if (discCents in 1L..lastItem.amountCents) {
-                    result[lastIdx] = lastItem.copy(
-                        amountCents = (lastItem.amountCents - discCents).coerceAtLeast(0L),
-                        discountCents = lastItem.discountCents + discCents
-                    )
-                    pendingDescription = null
-                    continue
-                }
+            // Skip positive-only discount summary lines (e.g., "DESCONTO 0,00" or "DESC. 10,00")
+            // so they don't get mistakenly added as purchased items
+            val startsWithExplicitDiscountLabel = norm.startsWith("DESCONTO") ||
+                norm.startsWith("DESC.") ||
+                norm.startsWith("DESC ") ||
+                norm.startsWith("DESC:") ||
+                norm.startsWith("VLR DESC") ||
+                norm.startsWith("VL DESC") ||
+                norm.startsWith("ABATIMENTO") ||
+                norm.startsWith("ECONOMIA")
+            if (startsWithExplicitDiscountLabel && !startsWithItemSeq && !isQtyLine) {
+                pendingDescription = null
+                continue
             }
 
             if (isNoiseLine(norm)) {
@@ -339,13 +435,11 @@ object ReceiptParser {
                 continue
             }
 
-            val moneyMatches = MONEY_REGEX.findAll(row).toList()
-
             // Case 1: Quantity x Unit Price + Line Total line (paired with previous description line)
-            if (QTY_CALC_LINE.containsMatchIn(row) && moneyMatches.isNotEmpty()) {
+            if (isQtyLine && signedAmounts.isNotEmpty()) {
                 val desc = pendingDescription
                 if (desc != null) {
-                    val parsedLine = resolveAmountAndInlineDiscount(row, moneyMatches)
+                    val parsedLine = resolveAmountAndInlineDiscount(signedAmounts)
                     if (parsedLine != null) {
                         result += ReceiptItem(
                             id = UUID.randomUUID().toString(),
@@ -359,17 +453,18 @@ object ReceiptParser {
                 continue
             }
 
-            // Case 2: Single-line item containing description AND price (plus optional inline discount)
-            if (moneyMatches.isNotEmpty()) {
-                val inlineDescMatch = INLINE_DESC_TOKEN.find(row)
-                val firstPriceIndex = moneyMatches.first().range.first
-                val nameCutIndex = minOf(
-                    inlineDescMatch?.range?.first ?: Int.MAX_VALUE,
-                    if (moneyMatches.size >= 2 && inlineDescMatch != null) firstPriceIndex else moneyMatches.last().range.first
-                )
+            // Case 2: Single-line item containing description AND price (plus optional minus-preceded inline discount)
+            if (signedAmounts.isNotEmpty()) {
+                val inlineQtyMatch = INLINE_QTY_UNIT.find(row)
+                val hasInlineNegative = signedAmounts.any { it.isNegative } && signedAmounts.size >= 2
+                val nameCutIndex = when {
+                    inlineQtyMatch != null -> inlineQtyMatch.range.first
+                    hasInlineNegative -> signedAmounts.first().startIndex
+                    else -> signedAmounts.last().startIndex
+                }
                 val prefix = row.substring(0, nameCutIndex).trim()
                 val cleanedName = cleanItemName(prefix)
-                val parsedLine = resolveAmountAndInlineDiscount(row, moneyMatches)
+                val parsedLine = resolveAmountAndInlineDiscount(signedAmounts)
 
                 if (parsedLine != null && cleanedName != null) {
                     result += ReceiptItem(
@@ -406,60 +501,65 @@ object ReceiptParser {
     }
 
     /**
-     * Resolves (netAmountCents, inlineDiscountCents) for an item line.
-     * - Handles `SHAMPOO 25,00 DESC 5,00` -> (2000, 500)
-     * - Handles `2 UN X 15,00 DESC 3,00 27,00` -> (2700, 300) without double-subtracting
-     * - Handles `SHAMPOO 25,00 -5,00` -> (2000, 500)
+     * Resolves `(netAmountCents, inlineDiscountCents)` for an item line using ONLY minus-preceded numbers
+     * as discounts:
+     * - `ITEM 80,00 -10,00` -> `(7000, 1000)`
+     * - `ITEM 80,00 -10,00 70,00` -> `(7000, 1000)` (does not double-subtract, never takes 70,00 as discount)
+     * - `2 UN X 15,00 -3,00 27,00` -> `(2700, 300)`
+     * - `2 UN X 15,00 30,00 -3,00` -> `(2700, 300)`
+     * - `ITEM 25,00` (no minus sign) -> `(2500, 0)`
      */
     private fun resolveAmountAndInlineDiscount(
-        row: String,
-        moneyMatches: List<MatchResult>
+        signed: List<SignedMoney>
     ): Pair<Long, Long>? {
-        if (moneyMatches.isEmpty()) return null
-        val inlineDesc = INLINE_DESC_TOKEN.find(row)
-        if (inlineDesc != null) {
-            val discCents = parseMoneyMatchToCents(inlineDesc.groupValues[1]) ?: 0L
-            val lastMatch = moneyMatches.last()
-            val lastVal = parseMoneyMatchToCents(lastMatch.groupValues[1]) ?: return null
+        if (signed.isEmpty()) return null
 
-            // Check if the rightmost number IS the discount itself (e.g. "ITEM 25,00 DESC 5,00")
-            val discountIsAtEnd = inlineDesc.range.last >= lastMatch.range.last - 1
-            return if (discountIsAtEnd && moneyMatches.size >= 2) {
-                val gross = parseMoneyMatchToCents(moneyMatches[moneyMatches.size - 2].groupValues[1]) ?: return null
-                val net = (gross - discCents).coerceAtLeast(0L)
-                net to min(discCents, gross)
-            } else {
-                // Rightmost number is already the net total after discount (e.g. "2 X 15,00 DESC 3,00 27,00")
-                lastVal to discCents
+        val negIdx = signed.indexOfLast { it.isNegative }
+        if (negIdx >= 0) {
+            val discCents = signed[negIdx].cents
+            val posAfter = signed.drop(negIdx + 1).lastOrNull { !it.isNegative }
+            if (posAfter != null) {
+                // Positive value AFTER the negative discount is the net item total
+                if (posAfter.cents !in 1L..99_999_900L) return null
+                return posAfter.cents to discCents
             }
+
+            // Negative discount is at the end of the line: subtract from the preceding positive gross value
+            val posBefore = signed.take(negIdx).lastOrNull { !it.isNegative }
+            if (posBefore != null) {
+                return if (discCents in 1L..posBefore.cents) {
+                    (posBefore.cents - discCents) to discCents
+                } else {
+                    posBefore.cents to 0L
+                }
+            }
+
+            // Single amount preceded by a dash used as a punctuation separator (e.g. "ITEM - 25,00")
+            val amount = signed.last().cents
+            if (amount !in 1L..99_999_900L) return null
+            return amount to 0L
         }
 
-        // Check for trailing negative discount on same line: "ITEM 25,00 -5,00"
-        val signed = extractSignedMoney(row)
-        if (signed.size == 2 && !signed[0].second && signed[1].second) {
-            val gross = signed[0].first
-            val disc = signed[1].first
-            if (disc in 1L..gross) {
-                return (gross - disc) to disc
-            }
-        }
-
-        val amount = parseMoneyMatchToCents(moneyMatches.last().groupValues[1]) ?: return null
+        // No minus-preceded value on this line -> zero discount, take rightmost positive amount
+        val amount = signed.last().cents
         if (amount !in 1L..99_999_900L) return null
         return amount to 0L
     }
 
     /**
-     * Returns list of (positiveAmountCents, isNegative) pairs found on [line].
+     * Returns all monetary values on [line] with whether each was explicitly preceded by a minus sign.
      */
-    private fun extractSignedMoney(line: String): List<Pair<Long, Boolean>> {
+    internal fun extractSignedMoney(line: String): List<SignedMoney> {
         return SIGNED_MONEY_REGEX.findAll(line).mapNotNull { m ->
             val rawVal = m.groups["val"]?.value ?: return@mapNotNull null
             val cents = parseMoneyMatchToCents(rawVal) ?: return@mapNotNull null
-            val isNeg = m.groups["neg1"] != null ||
-                m.groups["neg2"] != null ||
-                (m.value.startsWith("(") && m.value.endsWith(")"))
-            cents to isNeg
+            val isNeg = m.groups["negBefore"] != null || m.groups["negAfter"] != null
+            SignedMoney(
+                cents = cents,
+                isNegative = isNeg,
+                startIndex = m.range.first,
+                endIndex = m.range.last
+            )
         }.toList()
     }
 
@@ -469,7 +569,7 @@ object ReceiptParser {
             if (norm.contains("CNPJ") || norm.contains("CPF") || norm.contains("CHAVE")) {
                 emptyList()
             } else {
-                MONEY_REGEX.findAll(row).mapNotNull { parseMoneyMatchToCents(it.groupValues[1]) }.toList()
+                extractSignedMoney(row).filter { !it.isNegative }.map { it.cents }
             }
         }.maxOrNull()
     }
@@ -491,9 +591,10 @@ object ReceiptParser {
         var text = raw
             .replace(LEADING_SEQ_AND_BARCODE, "")
             .replace(INLINE_QTY_UNIT, "")
+            .replace(TRAILING_DESC_LABEL, "")
             .replace(Regex("""(?i)\b(?:R\$|UN|UND|KG|LT|PC)\s*$"""), "")
             .replace(Regex("""\s{2,}"""), " ")
-            .trim(' ', '-', ':', '.', '*', '|')
+            .trim(' ', '-', '−', '–', '—', ':', '.', '*', '|')
 
         // Remove trailing standalone quantity numbers e.g. "AGUA MINERAL 2"
         text = text.replace(Regex("""\s+\d{1,3}(?:[.,]\d{1,3})?$"""), "").trim()
@@ -510,9 +611,8 @@ object ReceiptParser {
         return text.take(64)
     }
 
-    private fun extractLastMoneyCents(line: String): Long? {
-        val last = MONEY_REGEX.findAll(line).lastOrNull() ?: return null
-        return parseMoneyMatchToCents(last.groupValues[1])
+    private fun extractLastPositiveMoneyCents(line: String): Long? {
+        return extractSignedMoney(line).lastOrNull { !it.isNegative }?.cents
     }
 
     internal fun parseMoneyMatchToCents(raw: String): Long? {
@@ -527,9 +627,7 @@ object ReceiptParser {
     }
 
     private fun normalizeForMatch(input: String): String {
-        val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
-        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-            .uppercase()
-            .trim()
+        val nfd = Normalizer.normalize(input, Normalizer.Form.NFD)
+        return nfd.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").uppercase()
     }
 }

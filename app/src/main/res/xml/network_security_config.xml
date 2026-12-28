@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- Some Brazilian SEFAZ NFC-e QR codes still use http:// before redirecting to https:// -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">gov.br</domain>
+    </domain-config>
+</network-security-config>

@@ -110,6 +110,7 @@ import com.leandromeda.rumo.sync.SyncReceiptItemDto
 import com.leandromeda.rumo.sync.TripSyncEngine
 import com.leandromeda.rumo.ui.components.Formatters
 import com.leandromeda.rumo.ui.components.MinimalCard
+import com.leandromeda.rumo.ui.components.SefazVerificationDialog
 import com.leandromeda.rumo.ui.components.icon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -205,6 +206,7 @@ fun AddEditExpenseScreen(
     var showDatePickerDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var pendingSefazUrl by remember { mutableStateOf<String?>(null) }
 
     val receiptItems = remember(receiptItemsJson) { decodeItems(receiptItemsJson) }
     fun setReceiptItems(items: List<ReceiptItem>) {
@@ -281,7 +283,10 @@ fun AddEditExpenseScreen(
                         isScanningReceipt = false
                         when (qrResult) {
                             is QrReceiptResult.Success -> applyParsedReceipt(qrResult.receipt, qrResult.sourceLabel)
-                            is QrReceiptResult.CaptchaRequired -> ocrStatusMessage = qrResult.message
+                            is QrReceiptResult.VerificationRequired -> {
+                                ocrStatusMessage = qrResult.message
+                                pendingSefazUrl = qrResult.url
+                            }
                             is QrReceiptResult.Error -> ocrStatusMessage = qrResult.message
                         }
                     }
@@ -1175,6 +1180,17 @@ fun AddEditExpenseScreen(
                 TextButton(onClick = { showDeleteDialog = false }) {
                     Text("Cancelar")
                 }
+            }
+        )
+    }
+
+    pendingSefazUrl?.let { sefazUrl ->
+        SefazVerificationDialog(
+            url = sefazUrl,
+            onDismiss = { pendingSefazUrl = null },
+            onReceiptExtracted = { parsed ->
+                pendingSefazUrl = null
+                applyParsedReceipt(parsed, "QR Code (SEFAZ)")
             }
         )
     }
