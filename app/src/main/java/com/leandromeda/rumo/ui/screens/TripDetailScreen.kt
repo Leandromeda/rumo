@@ -280,96 +280,124 @@ fun TripDetailScreen(
             // Hero Financial Summary Card
             item {
                 MinimalCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column {
-                            Text(
-                                text = "Total compartilhado",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = Formatters.currency(state.summary.sharedTotalCents, trip.currencyCode),
-                                style = MaterialTheme.typography.displaySmall
-                            )
-                        }
+                    Text(
+                        text = "Total compartilhado",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = Formatters.currency(state.summary.sharedTotalCents, trip.currencyCode),
+                        style = MaterialTheme.typography.displaySmall,
+                        maxLines = 1,
+                        softWrap = false
+                    )
 
-                        val net = state.summary.myNetBalanceCents
-                        val netLabel = when {
-                            net > 0L -> "Recebe ${Formatters.currency(net, trip.currencyCode)}"
-                            net < 0L -> "Deve ${Formatters.currency(-net, trip.currencyCode)}"
-                            else -> "Quitado"
-                        }
-                        val netColor = when {
-                            net > 0L -> positiveColor
-                            net < 0L -> negativeColor
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(netColor.copy(alpha = 0.12f))
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = netLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = netColor
-                            )
-                        }
+                    val net = state.summary.myNetBalanceCents
+                    val netLabel = when {
+                        net > 0L -> "Você recebe ${Formatters.currency(net, trip.currencyCode)}"
+                        net < 0L -> "Você deve ${Formatters.currency(-net, trip.currencyCode)}"
+                        else -> "Contas equilibradas"
+                    }
+                    val netColor = when {
+                        net > 0L -> positiveColor
+                        net < 0L -> negativeColor
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(netColor.copy(alpha = 0.13f))
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = netLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = netColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
 
+                    Spacer(modifier = Modifier.height(16.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Two spacious stat tiles instead of 3 cramped columns
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
                             Text(
                                 text = "Minha cota",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = Formatters.currency(state.summary.mySharedQuotaCents, trip.currencyCode),
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
                             Text(
-                                text = "Meus particulares",
+                                text = "Particulares",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = Formatters.currency(state.summary.privateTotalCents, trip.currencyCode),
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "Meu custo total",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = Formatters.currency(state.summary.myTotalTripCostCents, trip.currencyCode),
-                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Meu custo total",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = Formatters.currency(state.summary.myTotalTripCostCents, trip.currencyCode),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -486,49 +514,67 @@ fun TripDetailScreen(
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     state.summary.settlements.forEach { transfer ->
-                                        Row(
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                                                .padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                                .padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.weight(1f)
+                                                modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 ParticipantAvatar(transfer.from.name, transfer.from.colorIndex, 30.dp)
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 Text(
                                                     text = transfer.from.name,
                                                     style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
                                                 )
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                                     contentDescription = "paga para",
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier
-                                                        .padding(horizontal = 6.dp)
+                                                        .padding(horizontal = 8.dp)
                                                         .size(16.dp)
                                                 )
+                                                ParticipantAvatar(transfer.to.name, transfer.to.colorIndex, 30.dp)
+                                                Spacer(modifier = Modifier.width(8.dp))
                                                 Text(
                                                     text = transfer.to.name,
                                                     style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
                                                 )
                                             }
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = Formatters.currency(transfer.amountCents, trip.currencyCode),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Transferência sugerida",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = Formatters.currency(transfer.amountCents, trip.currencyCode),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -542,42 +588,87 @@ fun TripDetailScreen(
                                 text = "Saldo por participante",
                                 style = MaterialTheme.typography.titleMedium
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 state.summary.participantBalances.forEach { bal ->
                                     val netColor = when {
                                         bal.netCents > 0L -> positiveColor
                                         bal.netCents < 0L -> negativeColor
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
                                             ParticipantAvatar(bal.participant.name, bal.participant.colorIndex, 34.dp)
                                             Spacer(modifier = Modifier.width(10.dp))
-                                            Column {
+                                            Text(
+                                                text = if (bal.participant.isCurrentUser) {
+                                                    "${bal.participant.name} (você)"
+                                                } else bal.participant.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Text(
+                                                text = Formatters.currency(bal.netCents, trip.currencyCode, showPlusSign = true),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = netColor,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = if (bal.participant.isCurrentUser) {
-                                                        "${bal.participant.name} (você)"
-                                                    } else bal.participant.name,
-                                                    style = MaterialTheme.typography.titleSmall
-                                                )
-                                                Text(
-                                                    text = "Pagou ${Formatters.currency(bal.paidCents, trip.currencyCode)} · Cota ${Formatters.currency(bal.shareCents, trip.currencyCode)}",
-                                                    style = MaterialTheme.typography.bodySmall,
+                                                    text = "Pagou",
+                                                    style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = Formatters.currency(bal.paidCents, trip.currencyCode),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalAlignment = Alignment.End
+                                            ) {
+                                                Text(
+                                                    text = "Cota na viagem",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = Formatters.currency(bal.shareCents, trip.currencyCode),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }
-                                        Text(
-                                            text = Formatters.currency(bal.netCents, trip.currencyCode, showPlusSign = true),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = netColor
-                                        )
                                     }
                                 }
                             }
@@ -646,14 +737,15 @@ private fun ExpenseRowCard(
             onAnimationFinished = onHighlightFinished
         )
     ) {
+        // Row 1: Category Icon + Title + Crisp Non-Wrapping Amount
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(tint.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -661,7 +753,7 @@ private fun ExpenseRowCard(
                     imageVector = expense.category.icon(),
                     contentDescription = expense.category.labelPt,
                     tint = tint,
-                    modifier = Modifier.size(21.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
@@ -670,17 +762,65 @@ private fun ExpenseRowCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = expense.title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                if (expense.title != expense.category.labelPt) {
+                    Text(
+                        text = expense.category.labelPt,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Text(
+                text = Formatters.currency(expense.amountCents, currencyCode),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        if (expense.notes.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = expense.notes,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+        Spacer(modifier = Modifier.height(9.dp))
+
+        // Row 2: Full-width spacious footer (Visibility badge + Payer/Split + Date)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                VisibilityBadge(visibility = expense.visibility)
+                Spacer(modifier = Modifier.width(8.dp))
                 val detail = if (expense.visibility == ExpenseVisibility.SHARED) {
                     val count = expense.splitParticipantIds.size.coerceAtLeast(1)
-                    "Pago por $payerName · $count ${if (count == 1) "pessoa" else "pessoas"} · ${Formatters.shortDate(expense.spentAt)}"
+                    "$payerName · $count ${if (count == 1) "pessoa" else "pessoas"}"
                 } else {
-                    "Só neste aparelho · ${Formatters.shortDate(expense.spentAt)}"
+                    "Só neste aparelho"
                 }
                 Text(
                     text = detail,
@@ -689,16 +829,16 @@ private fun ExpenseRowCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                VisibilityBadge(visibility = expense.visibility)
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
             Text(
-                text = Formatters.currency(expense.amountCents, currencyCode),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                text = Formatters.shortDate(expense.spentAt),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
