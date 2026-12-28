@@ -49,6 +49,7 @@ data class SyncExpenseDto(
     val splitParticipantIds: List<String>,
     val notes: String = "",
     val receiptItems: List<SyncReceiptItemDto> = emptyList(),
+    val receiptUrl: String? = null,
     val receiptImageBase64: String? = null,
     val spentAt: Long,
     val updatedAt: Long,

@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExpenseEntity::class,
         ExpenseSplitEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class RumoDatabase : RoomDatabase() {
@@ -39,6 +39,12 @@ abstract class RumoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE expenses ADD COLUMN receiptUrl TEXT")
+            }
+        }
+
         fun getInstance(context: Context): RumoDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -46,7 +52,7 @@ abstract class RumoDatabase : RoomDatabase() {
                     RumoDatabase::class.java,
                     "rumo.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

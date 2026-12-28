@@ -82,6 +82,7 @@ object TripSyncEngine {
                             discountCents = item.discountCents
                         )
                     },
+                    receiptUrl = e.receiptUrl,
                     receiptImageBase64 = encodedPhoto,
                     spentAt = e.spentAt,
                     updatedAt = e.updatedAt,
@@ -264,6 +265,7 @@ object TripSyncEngine {
         splitParticipantIds = splitParticipantIds,
         notes = notes,
         receiptImagePath = localReceiptPath,
+        receiptUrl = receiptUrl,
         receiptItems = receiptItems.map { item ->
             ReceiptItem(
                 id = item.id,

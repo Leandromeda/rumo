@@ -186,4 +186,32 @@ class TripSyncEngineTest {
         )
         assertEquals(false, friendUpdated.mergedTrip.syncReceiptImages)
     }
+
+    @Test
+    fun receiptUrl_syncsForSharedExpensesEvenWhenPhotoSyncIsOff() {
+        val sefazUrl = "https://sat.sef.sc.gov.br/nfce/consulta?p=42261212345678000199650010000123451123456789|2|1|1|HASH"
+        val p1 = Participant("p1", "t1", "Criador", 0, true, 1L)
+        val shared = Expense(
+            id = "e1", tripId = "t1", title = "Mercado SC", amountCents = 8_500L,
+            category = ExpenseCategory.GROCERIES, visibility = ExpenseVisibility.SHARED,
+            paidByParticipantId = "p1", splitParticipantIds = listOf("p1"),
+            receiptUrl = sefazUrl,
+            spentAt = 10L, updatedAt = 10L
+        )
+        val trip = Trip("t1", "Floripa", "SC", "BRL", "RUMO-1234-5678", 1L, 10L, syncReceiptImages = false)
+
+        val outgoing = TripSyncEngine.buildOutgoingPayload(trip, listOf(p1), listOf(shared))
+        assertEquals(sefazUrl, outgoing.sharedExpenses.first().receiptUrl)
+
+        val wire = TripSyncEngine.encodePayload(outgoing)
+        val decoded = TripSyncEngine.decodePayload(wire)!!
+        val merged = TripSyncEngine.merge(
+            localTrip = null,
+            localParticipants = emptyList(),
+            localExpenses = emptyList(),
+            incoming = decoded,
+            preferredUserName = "Amigo"
+        )
+        assertEquals(sefazUrl, merged.mergedSharedExpenses.first().receiptUrl)
+    }
 }

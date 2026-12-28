@@ -70,6 +70,7 @@ data class ExpenseEntity(
     val updatedAt: Long,
     val deleted: Boolean = false,
     val receiptImagePath: String? = null,
+    val receiptUrl: String? = null,
     val receiptItemsJson: String = "[]"
 )
 

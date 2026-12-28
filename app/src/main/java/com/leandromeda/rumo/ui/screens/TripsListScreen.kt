@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CloudDone
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,8 +38,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,10 +67,19 @@ fun TripsListScreen(
     onOpenTrip: (String) -> Unit,
     onCreateTrip: (name: String, destination: String, currency: String, friends: List<String>) -> Unit,
     onJoinTripByCode: (String, () -> Unit) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenHelp: () -> Unit,
+    onStartTutorial: () -> Unit,
+    onOpenSettings: () -> Unit,
+    openCreateDialogTrigger: Int = 0
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openCreateDialogTrigger) {
+        if (openCreateDialogTrigger > 0) {
+            showCreateDialog = true
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -95,6 +108,12 @@ fun TripsListScreen(
                         Icon(
                             imageVector = Icons.Rounded.Link,
                             contentDescription = "Entrar com código"
+                        )
+                    }
+                    IconButton(onClick = onOpenHelp) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                            contentDescription = "Ajuda e tutorial"
                         )
                     }
                     IconButton(onClick = onOpenSettings) {
@@ -126,7 +145,8 @@ fun TripsListScreen(
                     .padding(innerPadding)
                     .padding(horizontal = 24.dp),
                 onCreateClick = { showCreateDialog = true },
-                onJoinClick = { showJoinDialog = true }
+                onJoinClick = { showJoinDialog = true },
+                onTutorialClick = onStartTutorial
             )
         } else {
             LazyColumn(
@@ -306,7 +326,8 @@ private fun TripOverviewCard(
 private fun EmptyTripsState(
     modifier: Modifier = Modifier,
     onCreateClick: () -> Unit,
-    onJoinClick: () -> Unit
+    onJoinClick: () -> Unit,
+    onTutorialClick: () -> Unit
 ) {
     Column(
         modifier = modifier,
@@ -362,6 +383,12 @@ private fun EmptyTripsState(
             Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text("Entrar com código de amigo")
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        TextButton(onClick = onTutorialClick) {
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Ver mini tutorial passo a passo")
         }
     }
 }

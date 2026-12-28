@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -85,6 +86,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -149,11 +151,13 @@ fun AddEditExpenseScreen(
         notes: String,
         spentAt: Long,
         receiptImagePath: String?,
+        receiptUrl: String?,
         receiptItems: List<ReceiptItem>
     ) -> Unit,
     onDelete: ((Expense) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val defaultSelf = remember(participants) {
         participants.firstOrNull { it.isCurrentUser } ?: participants.firstOrNull()
@@ -186,6 +190,9 @@ fun AddEditExpenseScreen(
         mutableStateOf("")
     }
     var receiptImagePath by rememberSaveable(editingExpenseId) {
+        mutableStateOf<String?>(null)
+    }
+    var receiptUrl by rememberSaveable(editingExpenseId) {
         mutableStateOf<String?>(null)
     }
     var pendingCameraFilePath by rememberSaveable(editingExpenseId) {
@@ -274,8 +281,11 @@ fun AddEditExpenseScreen(
         val scanner = GmsBarcodeScanning.getClient(context, options)
         scanner.startScan()
             .addOnSuccessListener { barcode ->
-                val raw = barcode.rawValue.orEmpty()
+                val raw = barcode.rawValue.orEmpty().trim()
                 if (raw.isNotBlank()) {
+                    if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+                        receiptUrl = raw
+                    }
                     scope.launch {
                         isScanningReceipt = true
                         ocrStatusMessage = null
@@ -338,6 +348,7 @@ fun AddEditExpenseScreen(
             selectedSplitIds = editingExpense.splitParticipantIds
             notes = editingExpense.notes
             receiptImagePath = editingExpense.receiptImagePath
+            receiptUrl = editingExpense.receiptUrl
             setReceiptItems(editingExpense.receiptItems)
             spentAtMillis = editingExpense.spentAt
             hydratedForId = editingExpense.id
@@ -372,7 +383,7 @@ fun AddEditExpenseScreen(
 
     val hasUnsavedChanges = if (editingExpense == null) {
         amountText.isNotBlank() || title.isNotBlank() || notes.isNotBlank() ||
-            receiptImagePath != null || receiptItems.isNotEmpty() || spentAtMillis != null
+            receiptImagePath != null || receiptUrl != null || receiptItems.isNotEmpty() || spentAtMillis != null
     } else {
         amountText != Formatters.centsToEditableString(editingExpense.amountCents) ||
             title != editingExpense.title ||
@@ -380,6 +391,7 @@ fun AddEditExpenseScreen(
             visibility != editingExpense.visibility ||
             category != editingExpense.category ||
             receiptImagePath != editingExpense.receiptImagePath ||
+            receiptUrl != editingExpense.receiptUrl ||
             receiptItems != editingExpense.receiptItems ||
             (spentAtMillis != null && spentAtMillis != editingExpense.spentAt)
     }
@@ -469,6 +481,7 @@ fun AddEditExpenseScreen(
                                 notes.trim(),
                                 spentAtMillis ?: editingExpense?.spentAt ?: System.currentTimeMillis(),
                                 receiptImagePath,
+                                receiptUrl,
                                 receiptItems
                             )
                         },
@@ -576,7 +589,7 @@ fun AddEditExpenseScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "QR Code (precisão total) ou foto com OCR offline e ajuste de descontos",
+                                text = "QR Code (salva link da nota para o grupo) ou foto com OCR offline",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -596,6 +609,58 @@ fun AddEditExpenseScreen(
                     Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Ler QR Code da nota (NFC-e / SAT)")
+                }
+
+                val savedUrl = receiptUrl
+                if (!savedUrl.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val hostLabel = remember(savedUrl) {
+                        runCatching { java.net.URI(savedUrl).host?.removePrefix("www.") }.getOrNull()
+                            ?: "Portal da SEFAZ"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                            .clickable { runCatching { uriHandler.openUri(savedUrl) } }
+                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Link oficial da nota salvo",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "$hostLabel · Toque para abrir a fonte original",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = { receiptUrl = null },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Remover link da nota",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))

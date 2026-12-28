@@ -202,6 +202,7 @@ class TripRepository(
         notes: String,
         spentAt: Long,
         receiptImagePath: String? = null,
+        receiptUrl: String? = null,
         receiptItems: List<ReceiptItem> = emptyList()
     ): Expense {
         val now = System.currentTimeMillis()
@@ -216,6 +217,7 @@ class TripRepository(
         } else {
             emptyList()
         }
+        val cleanReceiptUrl = receiptUrl?.trim()?.takeIf { it.isNotBlank() }
 
         val entity = ExpenseEntity(
             id = id,
@@ -230,6 +232,7 @@ class TripRepository(
             updatedAt = now,
             deleted = false,
             receiptImagePath = receiptImagePath,
+            receiptUrl = cleanReceiptUrl,
             receiptItemsJson = encodeReceiptItems(receiptItems)
         )
         dao.saveExpenseWithSplits(entity, finalSplitIds)
@@ -247,6 +250,7 @@ class TripRepository(
             splitParticipantIds = finalSplitIds,
             notes = entity.notes,
             receiptImagePath = receiptImagePath,
+            receiptUrl = cleanReceiptUrl,
             receiptItems = receiptItems,
             spentAt = spentAt,
             updatedAt = now
@@ -472,6 +476,7 @@ class TripRepository(
                     updatedAt = expense.updatedAt,
                     deleted = expense.deleted,
                     receiptImagePath = expense.receiptImagePath,
+                    receiptUrl = expense.receiptUrl,
                     receiptItemsJson = encodeReceiptItems(expense.receiptItems)
                 ),
                 expense.splitParticipantIds
@@ -537,6 +542,7 @@ class TripRepository(
         splitParticipantIds = splits.map { it.participantId },
         notes = expense.notes,
         receiptImagePath = expense.receiptImagePath,
+        receiptUrl = expense.receiptUrl,
         receiptItems = decodeReceiptItems(expense.receiptItemsJson),
         spentAt = expense.spentAt,
         updatedAt = expense.updatedAt,

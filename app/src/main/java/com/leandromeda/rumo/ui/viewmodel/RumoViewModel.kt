@@ -161,6 +161,7 @@ class RumoViewModel(
         notes: String,
         spentAt: Long,
         receiptImagePath: String? = null,
+        receiptUrl: String? = null,
         receiptItems: List<com.leandromeda.rumo.domain.model.ReceiptItem> = emptyList()
     ) {
         viewModelScope.launch {
@@ -176,6 +177,7 @@ class RumoViewModel(
                 notes = notes,
                 spentAt = spentAt,
                 receiptImagePath = receiptImagePath,
+                receiptUrl = receiptUrl,
                 receiptItems = receiptItems
             )
             _savedExpenseHighlight.value = SavedExpenseHighlight(

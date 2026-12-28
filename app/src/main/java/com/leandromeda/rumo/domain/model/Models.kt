@@ -80,6 +80,7 @@ data class Expense(
     val splitParticipantIds: List<String>,
     val notes: String = "",
     val receiptImagePath: String? = null,
+    val receiptUrl: String? = null,
     val receiptItems: List<ReceiptItem> = emptyList(),
     val spentAt: Long,
     val updatedAt: Long,

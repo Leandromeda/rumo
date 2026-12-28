@@ -2,11 +2,14 @@ package com.leandromeda.rumo.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircleOutline
@@ -68,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -130,7 +135,8 @@ fun TripDetailScreen(
     onEditExpenseClick: (String) -> Unit,
     onAddParticipant: (String) -> Unit,
     onRemoveParticipant: (String) -> Unit,
-    onSetCurrentUser: (String) -> Unit
+    onSetCurrentUser: (String) -> Unit,
+    forcedTab: Int? = null
 ) {
     val trip = state.trip ?: return
     val context = LocalContext.current
@@ -139,7 +145,12 @@ fun TripDetailScreen(
     val negativeColor = if (darkTheme) NegativeDark else NegativeLight
     val listState = rememberLazyListState()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(forcedTab ?: 0) }
+    LaunchedEffect(forcedTab) {
+        if (forcedTab != null) {
+            selectedTab = forcedTab
+        }
+    }
     var expenseFilter by remember { mutableStateOf(ExpenseFilter.ALL) }
     var showMenu by remember { mutableStateOf(false) }
     var showDeleteTripDialog by remember { mutableStateOf(false) }
@@ -928,36 +939,72 @@ private fun ExpenseRowCard(
             )
         }
 
-        if (!expense.receiptImagePath.isNullOrBlank() || expense.receiptItems.isNotEmpty()) {
+        val receiptUrl = expense.receiptUrl
+        val hasReceiptMeta = !expense.receiptImagePath.isNullOrBlank() || expense.receiptItems.isNotEmpty()
+        if (hasReceiptMeta || !receiptUrl.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(8.dp))
-            val receiptSummary = buildList {
-                if (!expense.receiptImagePath.isNullOrBlank()) add("Nota anexada")
-                if (expense.receiptItems.isNotEmpty()) {
-                    val count = expense.receiptItems.size
-                    add("$count ${if (count == 1) "item" else "itens"}")
-                }
-            }.joinToString(" · ")
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            val uriHandler = LocalUriHandler.current
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.ReceiptLong,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(13.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = receiptSummary,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (hasReceiptMeta) {
+                    val receiptSummary = buildList {
+                        if (!expense.receiptImagePath.isNullOrBlank()) add("Nota anexada")
+                        if (expense.receiptItems.isNotEmpty()) {
+                            val count = expense.receiptItems.size
+                            add("$count ${if (count == 1) "item" else "itens"}")
+                        }
+                    }.joinToString(" · ")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ReceiptLong,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = receiptSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (!receiptUrl.isNullOrBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                            .clickable { runCatching { uriHandler.openUri(receiptUrl) } }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Nota SEFAZ",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
 
