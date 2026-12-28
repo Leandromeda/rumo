@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,11 +34,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leandromeda.rumo.R
@@ -64,17 +70,34 @@ private data class WindParticle(
  * - Scenic coastal road-trip twilight backdrop with slow cinematic Ken Burns zoom.
  * - Real-time Canvas shooting star streak, warm horizon sun-flare shimmer,
  *   and drifting luminous breeze particles.
- * - Editorial anime title card reveal ("R U M O") with spring emblem & expanding gold rule.
+ * - Vertically centered brand emblem with large handwritten fade-in typography below it.
  * - Tap anywhere to skip immediately.
  */
+@OptIn(ExperimentalTextApi::class)
 @Composable
 fun AnimeSplashScreen(
     onFinished: () -> Unit
 ) {
+    val handwrittenFamily = remember {
+        FontFamily(
+            Font(
+                resId = R.font.caveat_handwritten,
+                weight = FontWeight.Medium,
+                variationSettings = FontVariation.Settings(FontVariation.weight(550))
+            ),
+            Font(
+                resId = R.font.caveat_handwritten,
+                weight = FontWeight.Bold,
+                variationSettings = FontVariation.Settings(FontVariation.weight(700))
+            )
+        )
+    }
+
     val bgScale = remember { Animatable(1.13f) }
     val emblemScale = remember { Animatable(0.76f) }
     val emblemAlpha = remember { Animatable(0f) }
     val titleAlpha = remember { Animatable(0f) }
+    val subtitleAlpha = remember { Animatable(0f) }
     val ruleProgress = remember { Animatable(0f) }
     val shootingStar = remember { Animatable(0f) }
     val ambientClock = remember { Animatable(0f) }
@@ -101,20 +124,20 @@ fun AnimeSplashScreen(
             launch {
                 bgScale.animateTo(
                     targetValue = 1.0f,
-                    animationSpec = tween(durationMillis = 2350, easing = LinearOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 2600, easing = LinearOutSlowInEasing)
                 )
             }
             // Continuous wind particles & sun shimmer
             launch {
                 ambientClock.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 2400, easing = LinearEasing)
+                    animationSpec = tween(durationMillis = 2650, easing = LinearEasing)
                 )
             }
             // Emblem spring entrance
             launch {
                 delay(120)
-                launch { emblemAlpha.animateTo(1f, tween(380)) }
+                launch { emblemAlpha.animateTo(1f, tween(400)) }
                 emblemScale.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
@@ -128,22 +151,46 @@ fun AnimeSplashScreen(
                 delay(280)
                 shootingStar.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 920, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 960, easing = FastOutSlowInEasing)
                 )
             }
-            // Editorial title + golden hairline rule reveal
+            // Large handwritten title fade-in below the logo
             launch {
-                delay(320)
-                launch { titleAlpha.animateTo(1f, tween(480)) }
-                ruleProgress.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
+                delay(380)
+                launch {
+                    titleAlpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing)
+                    )
+                }
+                ruleProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 640, easing = FastOutSlowInEasing)
+                )
+            }
+            // Staggered handwritten subtitle fade-in
+            launch {
+                delay(650)
+                subtitleAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
+                )
             }
             // Exit cross-fade into the app
             launch {
-                delay(2050)
-                screenAlpha.animateTo(0f, tween(380, easing = FastOutSlowInEasing))
+                delay(2250)
+                screenAlpha.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
                 onFinished()
             }
         }
+    }
+
+    val textShadow = remember {
+        Shadow(
+            color = Color(0xCC041017),
+            offset = Offset(0f, 4f),
+            blurRadius = 16f
+        )
     }
 
     Box(
@@ -169,21 +216,33 @@ fun AnimeSplashScreen(
                 }
         )
 
-        // 2. Atmospheric twilight vignette for clean title legibility
+        // 2. Atmospheric scrim + real-time anime effects
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = 0.92f }
+                .graphicsLayer { alpha = 0.94f }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                // Subtle top & bottom gradient scrim
+                // Soft vertical scrim + subtle centered radial backing for crisp handwritten contrast
                 drawRect(
                     brush = Brush.verticalGradient(
-                        0.0f to Color(0x9906121A),
-                        0.34f to Color(0x4D091B24),
-                        0.68f to Color(0x18000000),
-                        1.0f to Color(0xAA071419)
+                        0.0f to Color(0x8806121A),
+                        0.45f to Color(0x66081922),
+                        0.72f to Color(0x38071419),
+                        1.0f to Color(0x99071419)
                     )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0x5A06151D),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.5f),
+                        radius = size.width * 0.72f
+                    ),
+                    radius = size.width * 0.72f,
+                    center = Offset(size.width * 0.5f, size.height * 0.5f)
                 )
 
                 val t = ambientClock.value
@@ -210,7 +269,7 @@ fun AnimeSplashScreen(
                 if (starP > 0.01f && starP < 0.99f) {
                     val starAlpha = sin(starP * PI.toFloat()).coerceIn(0f, 1f)
                     val headX = size.width * (0.14f + 0.68f * starP)
-                    val headY = size.height * (0.10f + 0.15f * starP)
+                    val headY = size.height * (0.11f + 0.14f * starP)
                     val tailX = headX - size.width * 0.22f
                     val tailY = headY - size.height * 0.048f
 
@@ -229,7 +288,6 @@ fun AnimeSplashScreen(
                         strokeWidth = 2.6.dp.toPx(),
                         cap = StrokeCap.Round
                     )
-                    // Bright star tip
                     drawCircle(
                         color = Color(0xFFFFF9E6).copy(alpha = starAlpha),
                         radius = 3.2.dp.toPx(),
@@ -259,34 +317,34 @@ fun AnimeSplashScreen(
             }
         }
 
-        // 3. Upper-Center Anime Editorial Title Card
+        // 3. Vertically Centered Brand Emblem + Large Handwritten Fade-In Typography Below
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .padding(top = 112.dp, start = 28.dp, end = 28.dp),
+                .align(Alignment.Center)
+                .padding(horizontal = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(96.dp)
                     .graphicsLayer {
                         scaleX = emblemScale.value
                         scaleY = emblemScale.value
                         alpha = emblemAlpha.value
                     }
-                    .clip(RoundedCornerShape(26.dp))
+                    .clip(RoundedCornerShape(28.dp))
                     .border(
-                        width = 1.5.dp,
+                        width = 1.6.dp,
                         brush = Brush.linearGradient(
                             listOf(
-                                Color(0xCCFFE3A3),
-                                Color(0xAA4FD1A5),
-                                Color(0x44FFFFFF)
+                                Color(0xDDFFE3A3),
+                                Color(0xBB4FD1A5),
+                                Color(0x55FFFFFF)
                             )
                         ),
-                        shape = RoundedCornerShape(26.dp)
+                        shape = RoundedCornerShape(28.dp)
                     )
             ) {
                 Image(
@@ -300,23 +358,27 @@ fun AnimeSplashScreen(
             Spacer(modifier = Modifier.height(22.dp))
 
             Text(
-                text = "RUMO",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = 30.sp,
+                text = "Rumo",
+                style = TextStyle(
+                    fontFamily = handwrittenFamily,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (10f - 3.5f * ruleProgress.value).sp
+                    fontSize = 68.sp,
+                    lineHeight = 72.sp,
+                    letterSpacing = 1.sp,
+                    shadow = textShadow
                 ),
-                color = Color(0xFFFDFBF5),
+                color = Color(0xFFFFFDF7),
+                textAlign = TextAlign.Center,
                 modifier = Modifier.alpha(titleAlpha.value)
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Expanding luminous golden-mint anime title rule
+            // Expanding luminous golden-mint anime hairline rule
             Box(
                 modifier = Modifier
-                    .width((124f * ruleProgress.value).dp)
-                    .height(2.dp)
+                    .width((150f * ruleProgress.value).dp)
+                    .height(2.2.dp)
                     .alpha(titleAlpha.value)
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -337,16 +399,20 @@ fun AnimeSplashScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Text(
                 text = "viagens & contas em harmonia",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    letterSpacing = 0.8.sp,
-                    fontWeight = FontWeight.Medium
+                style = TextStyle(
+                    fontFamily = handwrittenFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 32.sp,
+                    lineHeight = 38.sp,
+                    shadow = textShadow
                 ),
-                color = Color(0xE6EAE7DC),
-                modifier = Modifier.alpha(titleAlpha.value)
+                color = Color(0xF5F7F4E9),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.alpha(subtitleAlpha.value)
             )
         }
     }
