@@ -47,21 +47,34 @@ object NfceQrClient {
         """(?i)(?:desc(?:onto)?\.?\s*[:=-]?\s*)?(?:[-−–—]\s*(?:R\$\s*)?|(?:R\$\s*)[-−–—]\s*)(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})"""
     )
 
-    private val cookieStore = mutableMapOf<String, MutableList<Cookie>>()
-
-    private val httpClient: OkHttpClient by lazy {
+    private val baseHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
+            .build()
+    }
+
+    private fun newRequestClient(): OkHttpClient {
+        val jarMap = mutableMapOf<String, Cookie>()
+        return baseHttpClient.newBuilder()
             .cookieJar(object : CookieJar {
                 override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                    cookieStore[url.host] = cookies.toMutableList()
+                    for (cookie in cookies) {
+                        val key = "${cookie.domain}|${cookie.path}|${cookie.name}"
+                        if (cookie.expiresAt < System.currentTimeMillis()) {
+                            jarMap.remove(key)
+                        } else {
+                            jarMap[key] = cookie
+                        }
+                    }
                 }
 
-                override fun loadForRequest(url: HttpUrl): List<Cookie> =
-                    cookieStore[url.host].orEmpty()
+                override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                    val now = System.currentTimeMillis()
+                    return jarMap.values.filter { it.expiresAt >= now && it.matches(url) }
+                }
             })
             .build()
     }
@@ -85,24 +98,31 @@ object NfceQrClient {
             )
         }
 
-        // 2. Online NFC-e SEFAZ URL
+        // 2. Online NFC-e SEFAZ URL using a clean, isolated session per scan
+        val client = newRequestClient()
         val html = try {
             val request = Request.Builder()
                 .url(trimmed)
                 .header(
                     "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                    "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
                 )
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.5")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+                .header("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7")
+                .header("Cache-Control", "no-cache")
+                .header("Upgrade-Insecure-Requests", "1")
+                .header("Sec-Fetch-Dest", "document")
+                .header("Sec-Fetch-Mode", "navigate")
+                .header("Sec-Fetch-Site", "none")
+                .header("Sec-Fetch-User", "?1")
                 .get()
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
+            client.newCall(request).execute().use { response ->
                 if (response.code == 403 || response.code == 429 || response.code == 503) {
                     return@withContext QrReceiptResult.VerificationRequired(
                         url = trimmed,
-                        message = "O portal da SEFAZ pediu verificação de segurança. Confirme na tela a seguir para carregar a nota."
+                        message = "O portal da SEFAZ pediu verificação de segurança (HTTP ${response.code}). Confirme na tela a seguir para carregar a nota."
                     )
                 }
                 if (!response.isSuccessful) {

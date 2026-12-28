@@ -111,7 +111,7 @@ object HelpContent {
             bullets = listOf(
                 "Na tela de gasto, toque em \"Ler QR Code da nota (NFC-e / SAT)\" para apontar a câmera para o QR Code impresso no cupom.",
                 "O Rumo consulta o portal da SEFAZ (ou lê cupons SAT de SP offline) e preenche automaticamente itens, descontos, estabelecimento, data e valor total.",
-                "Em estados cujo portal exige verificação humana (como a caixinha de confirmação em Santa Catarina), o app abre a página oficial da SEFAZ dentro do próprio Rumo: basta você marcar a caixa e os dados são importados assim que a nota aparecer.",
+                "Em estados cujo portal exige verificação humana (como a caixinha de confirmação em Santa Catarina), o app abre a página oficial da SEFAZ dentro do próprio Rumo: basta você marcar a caixa e os dados são importados assim que a nota aparecer (com opções de Recarregar e Abrir no navegador se o portal oscilar).",
                 "A URL oficial presente no QR Code fica salva junto com o gasto e é sincronizada com os colegas — qualquer pessoa do grupo pode tocar no botão \"Nota SEFAZ\" no card do gasto ou na tela de edição para consultar a fonte original."
             ),
             tip = "Mesmo após importar os itens, você pode excluir itens individuais (ex.: um item só seu) e o valor total é recalculado automaticamente."

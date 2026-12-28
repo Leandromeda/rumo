@@ -416,8 +416,9 @@ fun AddEditExpenseScreen(
         }
     }
 
-    BackHandler { requestExit() }
+    BackHandler(enabled = pendingSefazUrl == null) { requestExit() }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -1258,6 +1259,7 @@ fun AddEditExpenseScreen(
                 applyParsedReceipt(parsed, "QR Code (SEFAZ)")
             }
         )
+    }
     }
 }
 
