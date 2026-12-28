@@ -10,6 +10,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -116,6 +117,7 @@ import com.leandromeda.rumo.ui.components.Formatters
 import com.leandromeda.rumo.ui.components.MinimalCard
 import com.leandromeda.rumo.ui.components.SefazVerificationDialog
 import com.leandromeda.rumo.ui.components.icon
+import com.leandromeda.rumo.ui.components.tintColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -987,7 +989,7 @@ fun AddEditExpenseScreen(
                 }
             }
 
-            // Categories
+            // Categories (compact pills so more options fit in fewer rows)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Categoria",
@@ -995,23 +997,61 @@ fun AddEditExpenseScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     ExpenseCategory.entries.forEach { item ->
-                        FilterChip(
-                            selected = category == item,
-                            onClick = { if (canEdit) categoryName = item.name },
-                            enabled = canEdit || category == item,
-                            leadingIcon = {
+                        val isSelected = category == item
+                        val enabled = canEdit || isSelected
+                        val itemTint = item.tintColor()
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = when {
+                                isSelected -> itemTint.copy(alpha = 0.16f)
+                                else -> MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                width = if (isSelected) 1.25.dp else 1.dp,
+                                color = when {
+                                    isSelected -> itemTint
+                                    else -> MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.7f else 0.35f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = enabled) {
+                                    if (canEdit) categoryName = item.name
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
                                 Icon(
                                     imageVector = item.icon(),
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    tint = when {
+                                        isSelected -> itemTint
+                                        enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                    },
+                                    modifier = Modifier.size(14.dp)
                                 )
-                            },
-                            label = { Text(item.labelPt) }
-                        )
+                                Text(
+                                    text = item.labelPt,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = when {
+                                        isSelected -> MaterialTheme.colorScheme.onSurface
+                                        enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                    },
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
                 }
             }

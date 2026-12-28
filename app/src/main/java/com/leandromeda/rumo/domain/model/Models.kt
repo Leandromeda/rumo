@@ -13,6 +13,7 @@ enum class ExpenseCategory(val labelPt: String) {
     TRANSPORT("Transporte"),
     FUEL("Combustível"),
     ACTIVITIES("Passeios"),
+    ENTERTAINMENT("Entretenimento"),
     GROCERIES("Mercado"),
     SHOPPING("Compras"),
     OTHER("Outros");
