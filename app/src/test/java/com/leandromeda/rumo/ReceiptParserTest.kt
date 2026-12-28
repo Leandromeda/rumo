@@ -13,7 +13,7 @@ import org.junit.Test
 class ReceiptParserTest {
 
     @Test
-    fun parseBrazilianSupermarketNfce_extractsItemsTotalAndFooterMinusDiscount() {
+    fun parseBrazilianSupermarketNfce_keepsOriginalItemsAndPayableTotalWithoutProportionalFooterDiscount() {
         val sampleReceipt = """
             SUPERMERCADO PRAIA SUL LTDA
             CNPJ: 12.345.678/0001-99
@@ -33,21 +33,19 @@ class ReceiptParserTest {
 
         val parsed = ReceiptParser.parseFromText(sampleReceipt)
 
+        // Payable total is R$ 45,00, while each item keeps its exact original receipt price (no proportional spread)
         assertEquals(4_500L, parsed.totalCents)
-        assertEquals(500L, parsed.totalDiscountCents)
+        assertEquals(0L, parsed.totalDiscountCents)
         assertEquals(3, parsed.items.size)
-        // Global footer minus-preceded discount of R$ 5,00 (10%) distributed proportionally
-        assertEquals(4_500L, parsed.items.sumOf { it.amountCents })
-        assertEquals(500L, parsed.items.sumOf { it.discountCents })
         assertEquals("Agua mineral 1,5l", parsed.items[0].name)
-        assertEquals(630L, parsed.items[0].amountCents)
-        assertEquals(70L, parsed.items[0].discountCents)
+        assertEquals(700L, parsed.items[0].amountCents)
+        assertEquals(0L, parsed.items[0].discountCents)
         assertEquals("Refrigerante lata", parsed.items[1].name)
-        assertEquals(1_215L, parsed.items[1].amountCents)
-        assertEquals(135L, parsed.items[1].discountCents)
+        assertEquals(1_350L, parsed.items[1].amountCents)
+        assertEquals(0L, parsed.items[1].discountCents)
         assertEquals("Queijo prato", parsed.items[2].name)
-        assertEquals(2_655L, parsed.items[2].amountCents)
-        assertEquals(295L, parsed.items[2].discountCents)
+        assertEquals(2_950L, parsed.items[2].amountCents)
+        assertEquals(0L, parsed.items[2].discountCents)
     }
 
     @Test
@@ -183,13 +181,14 @@ class ReceiptParserTest {
         assertTrue(result is QrReceiptResult.Success)
         val receipt = (result as QrReceiptResult.Success).receipt
         assertEquals("Supermercado rosa mar ltda", receipt.merchantName)
+        // Uses actual Valor a pagar (27,00) while keeping original item prices (6,00 and 24,00) untouched
         assertEquals(2_700L, receipt.totalCents)
-        assertEquals(300L, receipt.totalDiscountCents)
+        assertEquals(0L, receipt.totalDiscountCents)
         assertEquals(2, receipt.items.size)
-        assertEquals(540L, receipt.items[0].amountCents)
-        assertEquals(60L, receipt.items[0].discountCents)
-        assertEquals(2_160L, receipt.items[1].amountCents)
-        assertEquals(240L, receipt.items[1].discountCents)
+        assertEquals(600L, receipt.items[0].amountCents)
+        assertEquals(0L, receipt.items[0].discountCents)
+        assertEquals(2_400L, receipt.items[1].amountCents)
+        assertEquals(0L, receipt.items[1].discountCents)
         assertNotNull(receipt.spentAtMillis)
     }
 

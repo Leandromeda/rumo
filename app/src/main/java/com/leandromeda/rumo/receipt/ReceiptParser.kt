@@ -182,25 +182,13 @@ object ReceiptParser {
             }
         }
 
-        // If a global minus-preceded footer discount exists and wasn't already reflected per item,
-        // distribute it proportionally across items when items sum to the gross total.
-        if (
-            items.isNotEmpty() &&
-            footerDiscount > 0L &&
-            itemLevelDiscounts == 0L &&
-            explicitTotal != null
-        ) {
-            val itemsSum = items.sumOf { it.amountCents }
-            if (itemsSum > explicitTotal && abs((itemsSum - footerDiscount) - explicitTotal) <= 5L) {
-                items = distributeGlobalDiscount(items, footerDiscount)
-            }
-        }
-
+        // Keep each item's original value when discounts are only reported as an aggregate footer total
+        // (never distribute aggregate discounts proportionally across non-discounted items).
         val sumItems = items.sumOf { it.amountCents }.takeIf { it > 0L }
         val resolvedTotal = explicitTotal
             ?: sumItems
             ?: if (allowFallbackMaxTotal) extractFallbackMaxCents(rows) else null
-        val totalDiscounts = maxOf(items.sumOf { it.discountCents }, footerDiscount)
+        val totalDiscounts = items.sumOf { it.discountCents }
 
         return ParsedReceipt(
             totalCents = resolvedTotal,

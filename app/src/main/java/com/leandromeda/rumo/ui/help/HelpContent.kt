@@ -110,7 +110,7 @@ object HelpContent {
             icon = Icons.Rounded.QrCodeScanner,
             bullets = listOf(
                 "Na tela de gasto, toque em \"Ler QR Code da nota (NFC-e / SAT)\" para apontar a câmera para o QR Code impresso no cupom.",
-                "O Rumo consulta o portal da SEFAZ (ou lê cupons SAT de SP offline) e preenche automaticamente itens, descontos, estabelecimento, data e valor total.",
+                "O Rumo consulta o portal da SEFAZ (ou lê cupons SAT de SP offline) e importa o valor original de cada item da nota, o estabelecimento, a data e o valor total efetivamente pago (Valor a pagar) — sem ratear descontos globais proporcionalmente entre itens que não tiveram desconto.",
                 "Em estados cujo portal exige verificação humana (como a caixinha de confirmação em Santa Catarina), o app abre a página oficial da SEFAZ dentro do próprio Rumo: basta você marcar a caixa e os dados são importados assim que a nota aparecer (com opções de Recarregar e Abrir no navegador se o portal oscilar).",
                 "A URL oficial presente no QR Code fica salva junto com o gasto e é sincronizada com os colegas — qualquer pessoa do grupo pode tocar no botão \"Nota SEFAZ\" no card do gasto ou na tela de edição para consultar a fonte original."
             ),
@@ -123,9 +123,9 @@ object HelpContent {
             icon = Icons.Rounded.CameraAlt,
             bullets = listOf(
                 "Anexe uma foto pela Câmera ou Galeria: o reconhecimento de texto (ML Kit OCR) roda 100% offline no aparelho.",
-                "Descontos em cupons são identificados automaticamente quando precedidos pelo sinal de menos (-) — como -4,90, -R$ 4,90 ou linhas com desconto e valor líquido ao lado — ajustando o valor final de cada item sem subtrair duas vezes.",
-                "Cada item com desconto exibe o selo \"Desconto aplicado\" na lista detalhada.",
-                "Você pode ampliar a foto, reprocessar a leitura, adicionar itens manuais ou remover itens indesejados."
+                "Descontos discriminados em itens específicos do cupom são aplicados automaticamente apenas quando precedidos pelo sinal de menos (-) — como -4,90 ou -R$ 4,90 — ajustando somente aquele item sem subtrair duas vezes.",
+                "Quando a nota traz apenas um desconto geral no rodapé (sem discriminar por item), o app preserva o valor original de cada item e usa o Valor a pagar como total.",
+                "Cada item com desconto discriminado exibe o selo \"Desconto aplicado\" na lista detalhada, e você pode ampliar a foto, adicionar ou remover itens."
             )
         ),
         HelpTopic(

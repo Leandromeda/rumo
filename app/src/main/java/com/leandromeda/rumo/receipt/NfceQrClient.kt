@@ -258,31 +258,20 @@ object NfceQrClient {
         val spentAtMillis = extractBrazilianIssueDate(visibleText)
 
         // 1. Primary path: structured SEFAZ receipt elements found
+        // Keep each item's original receipt price and the actual payable total (Valor a pagar).
+        // Never spread aggregate footer discounts proportionally across items, because SEFAZ portals
+        // often show only a single total discount even when only a subset of items were discounted.
         if (parsedItems.isNotEmpty() || totals.payableCents != null || totals.grossTotalCents != null) {
             val resolvedTotal = totals.payableCents
                 ?: totals.grossTotalCents
                 ?: parsedItems.sumOf { it.amountCents }.takeIf { it > 0L }
 
-            val adjustedItems = if (
-                parsedItems.isNotEmpty() &&
-                totals.globalDiscountCents > 0L &&
-                parsedItems.sumOf { it.discountCents } == 0L &&
-                resolvedTotal != null
-            ) {
-                val sum = parsedItems.sumOf { it.amountCents }
-                if (sum > resolvedTotal && abs((sum - totals.globalDiscountCents) - resolvedTotal) <= 5L) {
-                    ReceiptParser.distributeGlobalDiscount(parsedItems, totals.globalDiscountCents)
-                } else parsedItems
-            } else {
-                parsedItems
-            }
-
             return QrReceiptResult.Success(
                 receipt = ParsedReceipt(
                     totalCents = resolvedTotal,
-                    items = adjustedItems,
+                    items = parsedItems,
                     rawRows = emptyList(),
-                    totalDiscountCents = maxOf(adjustedItems.sumOf { it.discountCents }, totals.globalDiscountCents),
+                    totalDiscountCents = parsedItems.sumOf { it.discountCents },
                     merchantName = merchantName,
                     spentAtMillis = spentAtMillis
                 ),
