@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -47,6 +48,8 @@ import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -64,6 +67,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.leandromeda.rumo.domain.logic.ExpenseDayGrouper
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
@@ -104,6 +109,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -177,11 +186,16 @@ fun AddEditExpenseScreen(
     var receiptItemsJson by rememberSaveable(editingExpenseId) {
         mutableStateOf("[]")
     }
+    // Optional date: defaults silently to today (current time) — user never has to set it
+    var spentAtMillis by rememberSaveable(editingExpenseId) {
+        mutableStateOf<Long?>(null)
+    }
 
     var isScanningReceipt by remember { mutableStateOf(false) }
     var ocrStatusMessage by remember { mutableStateOf<String?>(null) }
     var showFullReceiptDialog by remember { mutableStateOf(false) }
     var showAddManualItemDialog by remember { mutableStateOf(false) }
+    var showDatePickerDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
@@ -272,6 +286,7 @@ fun AddEditExpenseScreen(
             notes = editingExpense.notes
             receiptImagePath = editingExpense.receiptImagePath
             setReceiptItems(editingExpense.receiptItems)
+            spentAtMillis = editingExpense.spentAt
             hydratedForId = editingExpense.id
         }
     }
@@ -304,7 +319,7 @@ fun AddEditExpenseScreen(
 
     val hasUnsavedChanges = if (editingExpense == null) {
         amountText.isNotBlank() || title.isNotBlank() || notes.isNotBlank() ||
-            receiptImagePath != null || receiptItems.isNotEmpty()
+            receiptImagePath != null || receiptItems.isNotEmpty() || spentAtMillis != null
     } else {
         amountText != Formatters.centsToEditableString(editingExpense.amountCents) ||
             title != editingExpense.title ||
@@ -312,7 +327,8 @@ fun AddEditExpenseScreen(
             visibility != editingExpense.visibility ||
             category != editingExpense.category ||
             receiptImagePath != editingExpense.receiptImagePath ||
-            receiptItems != editingExpense.receiptItems
+            receiptItems != editingExpense.receiptItems ||
+            (spentAtMillis != null && spentAtMillis != editingExpense.spentAt)
     }
 
     fun requestExit() {
@@ -398,7 +414,7 @@ fun AddEditExpenseScreen(
                                 effectivePayer,
                                 if (visibility == ExpenseVisibility.SHARED) selectedSplitIds else emptyList(),
                                 notes.trim(),
-                                editingExpense?.spentAt ?: System.currentTimeMillis(),
+                                spentAtMillis ?: editingExpense?.spentAt ?: System.currentTimeMillis(),
                                 receiptImagePath,
                                 receiptItems
                             )
@@ -913,7 +929,80 @@ fun AddEditExpenseScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // Optional date pill — defaults automatically to Today; tap only to adjust if desired
+            val effectiveMillis = spentAtMillis ?: editingExpense?.spentAt ?: System.currentTimeMillis()
+            val selectedLocalDate = remember(effectiveMillis) {
+                Instant.ofEpochMilli(effectiveMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+            }
+            val dateLabel = remember(selectedLocalDate) {
+                ExpenseDayGrouper.formatDayLabel(selectedLocalDate, LocalDate.now())
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Data do gasto (opcional)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FilterChip(
+                    selected = spentAtMillis != null && editingExpense == null,
+                    onClick = { showDatePickerDialog = true },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarToday,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    },
+                    label = { Text(dateLabel) }
+                )
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+
+    if (showDatePickerDialog) {
+        val initialMillis = spentAtMillis ?: editingExpense?.spentAt ?: System.currentTimeMillis()
+        val initialUtcMidnight = Instant.ofEpochMilli(initialMillis)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialUtcMidnight)
+        DatePickerDialog(
+            onDismissRequest = { showDatePickerDialog = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val pickedUtc = datePickerState.selectedDateMillis
+                        if (pickedUtc != null) {
+                            val pickedDate = Instant.ofEpochMilli(pickedUtc)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                            // Store at local noon so timezone offsets never shift the calendar day
+                            spentAtMillis = pickedDate.atTime(12, 0)
+                                .atZone(ZoneId.systemDefault())
+                                .toInstant()
+                                .toEpochMilli()
+                        }
+                        showDatePickerDialog = false
+                    }
+                ) {
+                    Text("Confirmar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePickerDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 

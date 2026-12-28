@@ -2,6 +2,7 @@ package com.leandromeda.rumo.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.MoreVert
@@ -70,6 +73,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.leandromeda.rumo.domain.logic.ExpenseDayGrouper
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
@@ -94,11 +98,30 @@ private enum class ExpenseFilter(val label: String) {
     PRIVATE("Particulares")
 }
 
+private sealed interface ExpenseListRow {
+    val key: String
+
+    data class DayHeader(
+        override val key: String,
+        val label: String,
+        val count: Int,
+        val totalCents: Long
+    ) : ExpenseListRow
+
+    data class ExpenseItem(
+        val expense: Expense
+    ) : ExpenseListRow {
+        override val key: String get() = expense.id
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TripDetailScreen(
     state: TripDetailState,
     savedExpenseHighlight: SavedExpenseHighlight?,
+    groupExpensesByDay: Boolean,
+    onToggleGroupByDay: (Boolean) -> Unit,
     onClearSavedHighlight: (Long) -> Unit,
     onBack: () -> Unit,
     onOpenSyncHub: () -> Unit,
@@ -133,7 +156,28 @@ fun TripDetailScreen(
         }
     }
 
-    LaunchedEffect(savedExpenseHighlight?.token, state.expenses) {
+    fun buildRows(expenses: List<Expense>, grouped: Boolean): List<ExpenseListRow> {
+        if (!grouped) return expenses.map { ExpenseListRow.ExpenseItem(it) }
+        return ExpenseDayGrouper.groupByDay(expenses).flatMap { group ->
+            buildList {
+                add(
+                    ExpenseListRow.DayHeader(
+                        key = "day_${group.date}",
+                        label = group.label,
+                        count = group.expenses.size,
+                        totalCents = group.totalCents
+                    )
+                )
+                group.expenses.forEach { add(ExpenseListRow.ExpenseItem(it)) }
+            }
+        }
+    }
+
+    val expenseRows = remember(filteredExpenses, groupExpensesByDay) {
+        buildRows(filteredExpenses, groupExpensesByDay)
+    }
+
+    LaunchedEffect(savedExpenseHighlight?.token, state.expenses, groupExpensesByDay) {
         val highlight = savedExpenseHighlight ?: return@LaunchedEffect
         val targetExpense = state.expenses.firstOrNull { it.id == highlight.expenseId } ?: return@LaunchedEffect
         selectedTab = 0
@@ -142,11 +186,17 @@ fun TripDetailScreen(
         if (hiddenByFilter) {
             expenseFilter = ExpenseFilter.ALL
         }
-        val listAfterFilter = if (hiddenByFilter) state.expenses else filteredExpenses
-        val expenseIdx = listAfterFilter.indexOfFirst { it.id == highlight.expenseId }
-        if (expenseIdx >= 0) {
-            // Keep Hero card + summary visible for newly created top items; scroll down for older edited items
-            val targetIndex = if (expenseIdx == 0) 0 else expenseIdx + 3
+        val rowsAfterFilter = buildRows(
+            expenses = if (hiddenByFilter) state.expenses else filteredExpenses,
+            grouped = groupExpensesByDay
+        )
+        val rowIdx = rowsAfterFilter.indexOfFirst {
+            it is ExpenseListRow.ExpenseItem && it.expense.id == highlight.expenseId
+        }
+        if (rowIdx >= 0) {
+            // Keep Hero card + summary visible for top-most items; scroll down for older edited items
+            val isTopItem = rowIdx == 0 || (groupExpensesByDay && rowIdx == 1)
+            val targetIndex = if (isTopItem) 0 else rowIdx + 3
             listState.animateScrollToItem(index = targetIndex)
         }
     }
@@ -421,9 +471,27 @@ fun TripDetailScreen(
 
             when (selectedTab) {
                 0 -> {
-                    // Expense Filter Pills
+                    // Expense Filter Pills + 1-tap "Por dia" grouping toggle
                     item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterChip(
+                                selected = groupExpensesByDay,
+                                onClick = { onToggleGroupByDay(!groupExpensesByDay) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CalendarToday,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                },
+                                label = { Text("Por dia") }
+                            )
                             ExpenseFilter.entries.forEach { filter ->
                                 FilterChip(
                                     selected = expenseFilter == filter,
@@ -434,7 +502,7 @@ fun TripDetailScreen(
                         }
                     }
 
-                    if (filteredExpenses.isEmpty()) {
+                    if (expenseRows.isEmpty()) {
                         item {
                             MinimalCard {
                                 Text(
@@ -450,20 +518,33 @@ fun TripDetailScreen(
                             }
                         }
                     } else {
-                        items(filteredExpenses, key = { it.id }) { expense ->
-                            val token = savedExpenseHighlight
-                                ?.takeIf { it.expenseId == expense.id }
-                                ?.token
-                            ExpenseRowCard(
-                                expense = expense,
-                                currencyCode = trip.currencyCode,
-                                payerName = participantById[expense.paidByParticipantId]?.name ?: "—",
-                                highlightToken = token,
-                                onHighlightFinished = onClearSavedHighlight,
-                                onClick = {
-                                    onEditExpenseClick(expense.id)
+                        items(expenseRows, key = { it.key }) { row ->
+                            when (row) {
+                                is ExpenseListRow.DayHeader -> {
+                                    DayGroupHeaderRow(
+                                        label = row.label,
+                                        count = row.count,
+                                        totalFormatted = Formatters.currency(row.totalCents, trip.currencyCode)
+                                    )
                                 }
-                            )
+
+                                is ExpenseListRow.ExpenseItem -> {
+                                    val expense = row.expense
+                                    val token = savedExpenseHighlight
+                                        ?.takeIf { it.expenseId == expense.id }
+                                        ?.token
+                                    ExpenseRowCard(
+                                        expense = expense,
+                                        currencyCode = trip.currencyCode,
+                                        payerName = participantById[expense.paidByParticipantId]?.name ?: "—",
+                                        highlightToken = token,
+                                        onHighlightFinished = onClearSavedHighlight,
+                                        onClick = {
+                                            onEditExpenseClick(expense.id)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -715,6 +796,52 @@ fun TripDetailScreen(
                     Text("Cancelar")
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun DayGroupHeaderRow(
+    label: String,
+    count: Int,
+    totalFormatted: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp, start = 4.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "$count ${if (count == 1) "gasto" else "gastos"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = totalFormatted,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

@@ -98,6 +98,8 @@ fun RumoNavHost(viewModel: RumoViewModel) {
             TripDetailScreen(
                 state = detailState,
                 savedExpenseHighlight = activeHighlight,
+                groupExpensesByDay = preferences.groupExpensesByDay,
+                onToggleGroupByDay = viewModel::setGroupExpensesByDay,
                 onClearSavedHighlight = viewModel::clearSavedExpenseHighlight,
                 onBack = { navController.popBackStack() },
                 onOpenSyncHub = { navController.navigate(Routes.syncHub(tripId)) },
