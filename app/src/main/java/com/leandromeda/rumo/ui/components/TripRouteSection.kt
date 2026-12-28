@@ -5,14 +5,18 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.MotionEvent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,9 +26,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -39,12 +46,16 @@ import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -61,8 +72,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,11 +126,23 @@ private const val LAYER_RETURN_CASING = "rumo-route-return-casing"
 private const val LAYER_RETURN_CORE = "rumo-route-return-core"
 private const val LAYER_PINS = "rumo-route-pins-layer"
 
+private val ColorOrigin = Color(0xFF0F766E)
+private val ColorOutboundStop = Color(0xFF0D9488)
+private val ColorDestination = Color(0xFFDC2626)
+private val ColorReturn = Color(0xFF7C3AED)
+
+private enum class RouteViewFilter(val label: String) {
+    ALL("Todos"),
+    OUTBOUND("Só Ida"),
+    RETURN("Só Volta")
+}
+
 /**
  * Interactive round-trip route planner & GPU vector map viewer for a Rumo trip.
  * 100% free (Photon/Nominatim autocomplete + OSRM driving router + MapLibre Native & OpenFreeMap
  * + official free Google Maps turn-by-turn directions links).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TripRouteSection(
     tripDestinationHint: String,
@@ -126,6 +151,7 @@ fun TripRouteSection(
 ) {
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+    val focusManager = LocalFocusManager.current
 
     var originPoint by remember(savedRoute) { mutableStateOf(savedRoute.origin) }
     var originText by remember(savedRoute) { mutableStateOf(savedRoute.origin?.name.orEmpty()) }
@@ -143,6 +169,7 @@ fun TripRouteSection(
     var returnStops by remember(savedRoute) { mutableStateOf(savedRoute.returnStops) }
     var newReturnStopText by remember { mutableStateOf("") }
 
+    var routeViewFilter by remember(savedRoute.isRoundTrip) { mutableStateOf(RouteViewFilter.ALL) }
     var isCalculating by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var showFullScreenMap by remember { mutableStateOf(false) }
@@ -154,6 +181,7 @@ fun TripRouteSection(
     }
 
     fun calculateAndSave() {
+        focusManager.clearFocus()
         val cleanOrigin = originPoint?.takeIf { it.name.equals(originText.trim(), ignoreCase = true) }
             ?: originText.trim().takeIf { it.isNotBlank() }?.let {
                 RoutePoint(id = UUID.randomUUID().toString(), name = it)
@@ -183,7 +211,7 @@ fun TripRouteSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // 1. Interactive MapLibre + OpenFreeMap Vector Map + Metrics + Google Maps Launchers
+        // 1. Interactive MapLibre + OpenFreeMap Vector Map + Leg Filter + Itinerary + Metrics
         if (hasMapPoints) {
             MinimalCard {
                 Row(
@@ -219,37 +247,76 @@ fun TripRouteSection(
                     }
                 }
 
+                // Clear interactive filter: Todos | Só Ida | Só Volta
+                if (savedRoute.isRoundTrip) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        RouteViewFilter.entries.forEachIndexed { idx, filter ->
+                            SegmentedButton(
+                                selected = routeViewFilter == filter,
+                                onClick = { routeViewFilter = filter },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = idx,
+                                    count = RouteViewFilter.entries.size
+                                ),
+                                icon = {}
+                            ) {
+                                Text(
+                                    text = filter.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(256.dp)
+                        .height(264.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     MapLibreTripMapView(
                         route = savedRoute,
+                        viewFilter = if (savedRoute.isRoundTrip) routeViewFilter else RouteViewFilter.OUTBOUND,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
 
-                // Legend row
+                // Clear unified legend
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MapLegendDot(color = Color(0xFF0F766E), label = "Ida")
-                    if (savedRoute.isRoundTrip && !savedRoute.sameReturnRoute && savedRoute.returnStops.isNotEmpty()) {
-                        MapLegendDot(color = Color(0xFFD97706), label = "Volta")
+                    if (routeViewFilter != RouteViewFilter.RETURN) {
+                        MapLegendLine(color = ColorOrigin, dashed = false, label = "Ida")
+                    }
+                    if (savedRoute.isRoundTrip && routeViewFilter != RouteViewFilter.OUTBOUND) {
+                        MapLegendLine(color = ColorReturn, dashed = true, label = "Volta")
                     }
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
                         text = "OpenFreeMap · MapLibre",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Clear Visual Itinerary Summary (Ida & Volta step-by-step)
+                val origin = savedRoute.origin
+                val dest = savedRoute.destination
+                if (origin != null && dest != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    RouteItineraryOverview(
+                        route = savedRoute,
+                        activeFilter = if (savedRoute.isRoundTrip) routeViewFilter else RouteViewFilter.OUTBOUND
                     )
                 }
 
@@ -264,6 +331,7 @@ fun TripRouteSection(
                     ) {
                         RouteMetricTile(
                             label = "Ida",
+                            accentColor = ColorOrigin,
                             distance = TripRouteClient.formatDistance(outDist),
                             duration = TripRouteClient.formatDuration(outDur),
                             modifier = Modifier.weight(1f)
@@ -273,6 +341,7 @@ fun TripRouteSection(
                             val retDur = savedRoute.returnDurationSeconds ?: outDur
                             RouteMetricTile(
                                 label = "Volta",
+                                accentColor = ColorReturn,
                                 distance = TripRouteClient.formatDistance(retDist),
                                 duration = TripRouteClient.formatDuration(retDur),
                                 modifier = Modifier.weight(1f)
@@ -322,8 +391,6 @@ fun TripRouteSection(
                 }
 
                 // Free Google Maps turn-by-turn navigation buttons (no API key needed)
-                val origin = savedRoute.origin
-                val dest = savedRoute.destination
                 if (origin != null && dest != null) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
@@ -397,7 +464,7 @@ fun TripRouteSection(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Defina partida, cidades de passagem e destino. Busca de cidades e cálculo de rota 100% gratuitos (OpenStreetMap + OSRM).",
+                text = "Defina partida, paradas e destino. Busca de cidades e cálculo de rota 100% gratuitos.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -409,6 +476,8 @@ fun TripRouteSection(
                 label = "Partida",
                 placeholder = "Ex.: Curitiba, PR",
                 value = originText,
+                isConfirmed = originPoint != null,
+                resetKey = savedRoute.origin,
                 onValueChange = {
                     originText = it
                     if (originPoint != null && !originPoint!!.name.equals(it.trim(), ignoreCase = true)) {
@@ -423,7 +492,7 @@ fun TripRouteSection(
                     Icon(
                         imageVector = Icons.Rounded.MyLocation,
                         contentDescription = null,
-                        tint = Color(0xFF125B50),
+                        tint = ColorOrigin,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -431,7 +500,7 @@ fun TripRouteSection(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Cidades de passagem (Ida)
+            // Paradas na ida
             Text(
                 text = "Cidades de passagem (ida)",
                 style = MaterialTheme.typography.labelMedium,
@@ -443,8 +512,8 @@ fun TripRouteSection(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     outboundStops.forEachIndexed { idx, stop ->
                         RouteStopRow(
-                            indexLabel = "${idx + 1}",
-                            badgeColor = Color(0xFFD97706),
+                            badgeLabel = "Ida ${idx + 1}",
+                            badgeColor = ColorOutboundStop,
                             point = stop,
                             canMoveUp = idx > 0,
                             canMoveDown = idx < outboundStops.lastIndex,
@@ -470,9 +539,11 @@ fun TripRouteSection(
             }
 
             PlaceAutocompleteField(
-                label = "Adicionar cidade de passagem (ida)",
+                label = "Parada na ida",
                 placeholder = "Ex.: Joinville, SC",
                 value = newOutboundStopText,
+                isConfirmed = false,
+                resetKey = outboundStops.size,
                 onValueChange = { newOutboundStopText = it },
                 onPlaceSelected = { selected ->
                     outboundStops = outboundStops + selected
@@ -482,7 +553,7 @@ fun TripRouteSection(
                     Icon(
                         imageVector = Icons.Rounded.LocationOn,
                         contentDescription = null,
-                        tint = Color(0xFFD97706),
+                        tint = ColorOutboundStop,
                         modifier = Modifier.size(18.dp)
                     )
                 },
@@ -504,6 +575,8 @@ fun TripRouteSection(
                 label = "Destino",
                 placeholder = "Ex.: Florianópolis, SC",
                 value = destinationText,
+                isConfirmed = destinationPoint != null,
+                resetKey = savedRoute.destination,
                 onValueChange = {
                     destinationText = it
                     if (destinationPoint != null && !destinationPoint!!.name.equals(it.trim(), ignoreCase = true)) {
@@ -518,7 +591,7 @@ fun TripRouteSection(
                     Icon(
                         imageVector = Icons.Rounded.Flag,
                         contentDescription = null,
-                        tint = Color(0xFFDC2626),
+                        tint = ColorDestination,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -579,9 +652,9 @@ fun TripRouteSection(
                             )
                             Text(
                                 text = if (sameReturnRoute) {
-                                    "Retorna pelas mesmas cidades de passagem na ordem inversa"
+                                    "Retorna pelas mesmas paradas na ordem inversa"
                                 } else {
-                                    "Escolha cidades de passagem diferentes para a volta"
+                                    "Escolha paradas diferentes para a volta"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -605,8 +678,8 @@ fun TripRouteSection(
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     returnStops.forEachIndexed { idx, stop ->
                                         RouteStopRow(
-                                            indexLabel = "V${idx + 1}",
-                                            badgeColor = Color(0xFF7C3AED),
+                                            badgeLabel = "Volta ${idx + 1}",
+                                            badgeColor = ColorReturn,
                                             point = stop,
                                             canMoveUp = idx > 0,
                                             canMoveDown = idx < returnStops.lastIndex,
@@ -631,9 +704,11 @@ fun TripRouteSection(
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
                             PlaceAutocompleteField(
-                                label = "Adicionar cidade de passagem (volta)",
+                                label = "Parada na volta",
                                 placeholder = "Ex.: Blumenau, SC",
                                 value = newReturnStopText,
+                                isConfirmed = false,
+                                resetKey = returnStops.size,
                                 onValueChange = { newReturnStopText = it },
                                 onPlaceSelected = { selected ->
                                     returnStops = returnStops + selected
@@ -643,7 +718,7 @@ fun TripRouteSection(
                                     Icon(
                                         imageVector = Icons.Rounded.LocationOn,
                                         contentDescription = null,
-                                        tint = Color(0xFF7C3AED),
+                                        tint = ColorReturn,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 },
@@ -736,6 +811,7 @@ fun TripRouteSection(
                 Box(modifier = Modifier.fillMaxSize()) {
                     MapLibreTripMapView(
                         route = savedRoute,
+                        viewFilter = if (savedRoute.isRoundTrip) routeViewFilter else RouteViewFilter.OUTBOUND,
                         modifier = Modifier.fillMaxSize()
                     )
                     Surface(
@@ -756,24 +832,144 @@ fun TripRouteSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RouteItineraryOverview(
+    route: TripRoute,
+    activeFilter: RouteViewFilter
+) {
+    val origin = route.origin ?: return
+    val dest = route.destination ?: return
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (activeFilter != RouteViewFilter.RETURN) {
+            val outboundNodes = buildList {
+                add("Partida: ${shortCityName(origin.name)}")
+                route.outboundStops.forEachIndexed { idx, stop ->
+                    add("Ida ${idx + 1}: ${shortCityName(stop.name)}")
+                }
+                add("Destino: ${shortCityName(dest.name)}")
+            }
+            LegSequenceRow(
+                legTitle = "IDA",
+                legColor = ColorOrigin,
+                nodes = outboundNodes
+            )
+        }
+
+        if (route.isRoundTrip && activeFilter != RouteViewFilter.OUTBOUND) {
+            if (activeFilter == RouteViewFilter.ALL) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+            }
+            val returnNodes = buildList {
+                add("Saída: ${shortCityName(dest.name)}")
+                if (route.sameReturnRoute) {
+                    if (route.outboundStops.isEmpty()) {
+                        add("Mesmo trajeto inverso")
+                    } else {
+                        route.outboundStops.reversed().forEachIndexed { idx, stop ->
+                            add("Volta ${idx + 1}: ${shortCityName(stop.name)}")
+                        }
+                    }
+                } else {
+                    route.returnStops.forEachIndexed { idx, stop ->
+                        add("Volta ${idx + 1}: ${shortCityName(stop.name)}")
+                    }
+                }
+                add("Chegada: ${shortCityName(origin.name)}")
+            }
+            LegSequenceRow(
+                legTitle = "VOLTA",
+                legColor = ColorReturn,
+                nodes = returnNodes
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LegSequenceRow(
+    legTitle: String,
+    legColor: Color,
+    nodes: List<String>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(legColor.copy(alpha = 0.16f))
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = legTitle,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = legColor
+            )
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            nodes.forEachIndexed { idx, nodeLabel ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = nodeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (idx == 0 || idx == nodes.lastIndex) FontWeight.SemiBold else FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (idx < nodes.lastIndex) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            tint = legColor,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlaceAutocompleteField(
     label: String,
     placeholder: String,
     value: String,
+    isConfirmed: Boolean,
+    resetKey: Any?,
     onValueChange: (String) -> Unit,
     onPlaceSelected: (RoutePoint) -> Unit,
     leadingIcon: @Composable () -> Unit,
     trailingAddAction: (() -> Unit)? = null
 ) {
-    var suggestions by remember { mutableStateOf<List<RoutePoint>>(emptyList()) }
-    var isSearching by remember { mutableStateOf(false) }
-    var suppressNextSearch by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
 
-    LaunchedEffect(value) {
-        if (suppressNextSearch) {
-            suppressNextSearch = false
+    var suggestions by remember(resetKey) { mutableStateOf<List<RoutePoint>>(emptyList()) }
+    var isSearching by remember(resetKey) { mutableStateOf(false) }
+    var userHasTyped by remember(resetKey) { mutableStateOf(false) }
+
+    // ONLY search when the user actively edited this field and hasn't confirmed a location yet
+    LaunchedEffect(value, userHasTyped, isConfirmed) {
+        if (!userHasTyped || isConfirmed) {
             suggestions = emptyList()
+            isSearching = false
             return@LaunchedEffect
         }
         val query = value.trim()
@@ -788,12 +984,41 @@ private fun PlaceAutocompleteField(
         isSearching = false
     }
 
-    Column {
+    // Keep field + suggestion list scrolled cleanly above the keyboard whenever results appear
+    LaunchedEffect(suggestions.size) {
+        if (suggestions.isNotEmpty()) {
+            delay(80)
+            bringIntoViewRequester.bringIntoView()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester)
+    ) {
         OutlinedTextField(
             value = value,
-            onValueChange = onValueChange,
-            label = { Text(label) },
-            placeholder = { Text(placeholder) },
+            onValueChange = { updated ->
+                userHasTyped = true
+                onValueChange(updated)
+            },
+            label = {
+                Text(
+                    text = label,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            placeholder = {
+                Text(
+                    text = placeholder,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             leadingIcon = leadingIcon,
             trailingIcon = {
                 when {
@@ -802,8 +1027,10 @@ private fun PlaceAutocompleteField(
                         strokeWidth = 2.dp
                     )
                     trailingAddAction != null -> IconButton(onClick = {
+                        userHasTyped = false
                         suggestions = emptyList()
                         trailingAddAction()
+                        focusManager.clearFocus()
                     }) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
@@ -812,6 +1039,7 @@ private fun PlaceAutocompleteField(
                         )
                     }
                     value.isNotBlank() -> IconButton(onClick = {
+                        userHasTyped = false
                         suggestions = emptyList()
                         onValueChange("")
                     }) {
@@ -825,7 +1053,16 @@ private fun PlaceAutocompleteField(
             },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focusState ->
+                    if (focusState.isFocused) {
+                        scope.launch {
+                            delay(280)
+                            bringIntoViewRequester.bringIntoView()
+                        }
+                    }
+                }
         )
 
         if (suggestions.isNotEmpty()) {
@@ -841,9 +1078,10 @@ private fun PlaceAutocompleteField(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                suppressNextSearch = true
+                                userHasTyped = false
                                 suggestions = emptyList()
                                 onPlaceSelected(place)
+                                focusManager.clearFocus()
                             }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -885,7 +1123,7 @@ private fun PlaceAutocompleteField(
 
 @Composable
 private fun RouteStopRow(
-    indexLabel: String,
+    badgeLabel: String,
     badgeColor: Color,
     point: RoutePoint,
     canMoveUp: Boolean,
@@ -899,22 +1137,24 @@ private fun RouteStopRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(badgeColor),
+                .clip(RoundedCornerShape(8.dp))
+                .background(badgeColor)
+                .padding(horizontal = 7.dp, vertical = 3.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = indexLabel,
+                text = badgeLabel,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false
             )
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -959,6 +1199,7 @@ private fun RouteStopRow(
 @Composable
 private fun RouteMetricTile(
     label: String,
+    accentColor: Color,
     distance: String,
     duration: String,
     modifier: Modifier = Modifier
@@ -969,12 +1210,24 @@ private fun RouteMetricTile(
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
             .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = distance,
             style = MaterialTheme.typography.titleSmall,
@@ -989,20 +1242,38 @@ private fun RouteMetricTile(
 }
 
 @Composable
-private fun MapLegendDot(color: Color, label: String) {
+private fun MapLegendLine(color: Color, dashed: Boolean, label: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
+        if (dashed) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 6.dp, height = 3.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(color)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(width = 6.dp, height = 3.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(color)
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(width = 14.dp, height = 3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(color)
+            )
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -1012,6 +1283,7 @@ private fun MapLegendDot(color: Color, label: String) {
 @Composable
 private fun MapLibreTripMapView(
     route: TripRoute,
+    viewFilter: RouteViewFilter,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1020,6 +1292,7 @@ private fun MapLibreTripMapView(
     val styleUrl = if (isDark) STYLE_OPENFREEMAP_DARK else STYLE_OPENFREEMAP_LIGHT
 
     val latestRoute by rememberUpdatedState(route)
+    val latestFilter by rememberUpdatedState(viewFilter)
     val latestIsDark by rememberUpdatedState(isDark)
 
     var mapInstance by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -1085,19 +1358,20 @@ private fun MapLibreTripMapView(
         if (loadedStyleUrl != styleUrl) {
             loadedStyleUrl = styleUrl
             map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
-                applyRouteOverlays(context, style, latestRoute, latestIsDark)
-                frameCameraForRoute(map, latestRoute, is3DTilt, animate = false)
+                applyRouteOverlays(context, style, latestRoute, latestFilter, latestIsDark)
+                frameCameraForRoute(map, latestRoute, latestFilter, is3DTilt, animate = false)
             }
         }
     }
 
-    // Update GeoJSON route & pins smoothly when route changes without reloading basemap style
-    LaunchedEffect(mapInstance, route, isDark) {
+    // Update GeoJSON route & pins smoothly when route or Ida/Volta filter changes
+    LaunchedEffect(mapInstance, route, viewFilter, isDark) {
         val map = mapInstance ?: return@LaunchedEffect
         val style = map.style ?: return@LaunchedEffect
         if (style.isFullyLoaded && loadedStyleUrl == styleUrl) {
-            applyRouteOverlays(context, style, route, isDark)
-            frameCameraForRoute(map, route, is3DTilt, animate = true)
+            selectedPinInfo = null
+            applyRouteOverlays(context, style, route, viewFilter, isDark)
+            frameCameraForRoute(map, route, viewFilter, is3DTilt, animate = true)
         }
     }
 
@@ -1177,22 +1451,32 @@ private fun applyRouteOverlays(
     context: Context,
     style: Style,
     route: TripRoute,
+    viewFilter: RouteViewFilter,
     isDark: Boolean
 ) {
+    val showOutbound = viewFilter != RouteViewFilter.RETURN
+    val showReturn = route.isRoundTrip && (
+        viewFilter == RouteViewFilter.RETURN ||
+            (viewFilter == RouteViewFilter.ALL && !route.sameReturnRoute && route.returnStops.isNotEmpty())
+        )
+
     // 1. Outbound route GeoJSON
-    val outboundPoints = route.outboundPolyline
-        ?.let { TripRouteClient.decodePolyline(it) }
-        .orEmpty()
-        .map { (lat, lon) -> Point.fromLngLat(lon, lat) }
+    val outboundPoints = if (showOutbound) {
+        route.outboundPolyline
+            ?.let { TripRouteClient.decodePolyline(it) }
+            .orEmpty()
+            .map { (lat, lon) -> Point.fromLngLat(lon, lat) }
+    } else emptyList()
     val outboundFc = if (outboundPoints.size >= 2) {
         FeatureCollection.fromFeature(Feature.fromGeometry(LineString.fromLngLats(outboundPoints)))
     } else {
         FeatureCollection.fromFeatures(emptyList())
     }
 
-    // 2. Return route GeoJSON (shown when distinct return stops exist)
-    val returnPoints = if (route.isRoundTrip && !route.sameReturnRoute && route.returnStops.isNotEmpty()) {
-        route.returnPolyline
+    // 2. Return route GeoJSON (uses returnPolyline, falling back to outboundPolyline when viewing "Só Volta" on same-path round trips)
+    val returnEncoded = route.returnPolyline ?: if (viewFilter == RouteViewFilter.RETURN) route.outboundPolyline else null
+    val returnPoints = if (showReturn) {
+        returnEncoded
             ?.let { TripRouteClient.decodePolyline(it) }
             .orEmpty()
             .map { (lat, lon) -> Point.fromLngLat(lon, lat) }
@@ -1203,30 +1487,45 @@ private fun applyRouteOverlays(
         FeatureCollection.fromFeatures(emptyList())
     }
 
-    // 3. Pin markers as crisp high-DPI bitmaps registered in style
+    // 3. Readable labeled pill markers registered directly in MapLibre style
     val pinFeatures = mutableListOf<Feature>()
-    fun registerPin(point: RoutePoint?, iconId: String, badge: String, titlePrefix: String, argb: Int) {
+    fun registerPin(
+        point: RoutePoint?,
+        iconId: String,
+        tagText: String,
+        titlePrefix: String,
+        argb: Int
+    ) {
         if (point == null || !point.hasCoordinates) return
-        style.addImage(iconId, createPinBitmap(context, badge, argb))
+        val cityShort = shortCityName(point.name)
+        style.addImage(iconId, createLabeledPinBitmap(context, tagText, cityShort, argb, isDark))
         val feature = Feature.fromGeometry(Point.fromLngLat(point.longitude!!, point.latitude!!))
         feature.addStringProperty("icon", iconId)
-        feature.addStringProperty("title", "$titlePrefix: ${point.name}")
+        val fullDetail = if (point.subtitle.isNotBlank()) "${point.name} · ${point.subtitle}" else point.name
+        feature.addStringProperty("title", "$titlePrefix: $fullDetail")
         pinFeatures += feature
     }
 
-    registerPin(route.origin, "rumo-pin-origin", "A", "Partida", 0xFF0F766E.toInt())
-    route.outboundStops.forEachIndexed { idx, stop ->
-        registerPin(stop, "rumo-pin-out-$idx", "${idx + 1}", "Passagem (Ida)", 0xFFD97706.toInt())
-    }
-    registerPin(route.destination, "rumo-pin-dest", "B", "Destino", 0xFFDC2626.toInt())
-    if (route.isRoundTrip && !route.sameReturnRoute) {
-        route.returnStops.forEachIndexed { idx, stop ->
-            registerPin(stop, "rumo-pin-ret-$idx", "V${idx + 1}", "Passagem (Volta)", 0xFF7C3AED.toInt())
+    if (viewFilter == RouteViewFilter.RETURN) {
+        registerPin(route.destination, "rumo-pin-ret-start", "Saída", "Saída da volta", 0xFFDC2626.toInt())
+        route.effectiveReturnStops.forEachIndexed { idx, stop ->
+            registerPin(stop, "rumo-pin-ret-stop-$idx", "Volta ${idx + 1}", "Parada da volta ${idx + 1}", 0xFF7C3AED.toInt())
+        }
+        registerPin(route.origin, "rumo-pin-ret-end", "Chegada", "Chegada (Partida)", 0xFF0F766E.toInt())
+    } else {
+        registerPin(route.origin, "rumo-pin-origin", "Partida", "Partida", 0xFF0F766E.toInt())
+        route.outboundStops.forEachIndexed { idx, stop ->
+            registerPin(stop, "rumo-pin-out-$idx", "Ida ${idx + 1}", "Parada da ida ${idx + 1}", 0xFF0D9488.toInt())
+        }
+        registerPin(route.destination, "rumo-pin-dest", "Destino", "Destino", 0xFFDC2626.toInt())
+        if (viewFilter == RouteViewFilter.ALL && route.isRoundTrip && !route.sameReturnRoute) {
+            route.returnStops.forEachIndexed { idx, stop ->
+                registerPin(stop, "rumo-pin-ret-$idx", "Volta ${idx + 1}", "Parada da volta ${idx + 1}", 0xFF7C3AED.toInt())
+            }
         }
     }
     val pinsFc = FeatureCollection.fromFeatures(pinFeatures)
 
-    // Upsert GeoJsonSources
     fun upsertSource(id: String, fc: FeatureCollection) {
         val existing = style.getSourceAs<GeoJsonSource>(id)
         if (existing != null) {
@@ -1241,14 +1540,14 @@ private fun applyRouteOverlays(
 
     val casingColor = if (isDark) "#0F172A" else "#FFFFFF"
     val outboundCoreColor = if (isDark) "#2DD4BF" else "#0F766E"
-    val returnCoreColor = if (isDark) "#FBBF24" else "#D97706"
+    val returnCoreColor = if (isDark) "#A78BFA" else "#7C3AED"
 
     // Add layers once (order: return casing -> return core -> outbound casing -> outbound core -> pins)
     if (style.getLayer(LAYER_RETURN_CASING) == null) {
         style.addLayer(
             LineLayer(LAYER_RETURN_CASING, SOURCE_RETURN).withProperties(
                 PropertyFactory.lineColor(casingColor),
-                PropertyFactory.lineWidth(8.0f),
+                PropertyFactory.lineWidth(8.5f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
@@ -1258,8 +1557,8 @@ private fun applyRouteOverlays(
         style.addLayer(
             LineLayer(LAYER_RETURN_CORE, SOURCE_RETURN).withProperties(
                 PropertyFactory.lineColor(returnCoreColor),
-                PropertyFactory.lineWidth(4.5f),
-                PropertyFactory.lineDasharray(arrayOf(2.0f, 1.4f)),
+                PropertyFactory.lineWidth(5.0f),
+                PropertyFactory.lineDasharray(arrayOf(2.2f, 1.5f)),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
@@ -1289,6 +1588,7 @@ private fun applyRouteOverlays(
         style.addLayer(
             SymbolLayer(LAYER_PINS, SOURCE_PINS).withProperties(
                 PropertyFactory.iconImage(Expression.get("icon")),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true)
             )
@@ -1299,26 +1599,30 @@ private fun applyRouteOverlays(
 private fun frameCameraForRoute(
     map: MapLibreMap,
     route: TripRoute,
+    viewFilter: RouteViewFilter,
     is3DTilt: Boolean,
     animate: Boolean
 ) {
     val allLatLngs = mutableListOf<LatLng>()
 
-    route.outboundPolyline
-        ?.let { TripRouteClient.decodePolyline(it) }
-        .orEmpty()
-        .forEach { (lat, lon) -> allLatLngs += LatLng(lat, lon) }
+    if (viewFilter != RouteViewFilter.RETURN) {
+        route.outboundPolyline
+            ?.let { TripRouteClient.decodePolyline(it) }
+            .orEmpty()
+            .forEach { (lat, lon) -> allLatLngs += LatLng(lat, lon) }
+    }
 
-    if (route.isRoundTrip && !route.sameReturnRoute) {
-        route.returnPolyline
+    if (route.isRoundTrip && viewFilter != RouteViewFilter.OUTBOUND) {
+        val retPoly = route.returnPolyline ?: if (viewFilter == RouteViewFilter.RETURN) route.outboundPolyline else null
+        retPoly
             ?.let { TripRouteClient.decodePolyline(it) }
             .orEmpty()
             .forEach { (lat, lon) -> allLatLngs += LatLng(lat, lon) }
     }
 
     listOfNotNull(route.origin, route.destination)
-        .plus(route.outboundStops)
-        .plus(if (route.isRoundTrip && !route.sameReturnRoute) route.returnStops else emptyList())
+        .plus(if (viewFilter != RouteViewFilter.RETURN) route.outboundStops else emptyList())
+        .plus(if (route.isRoundTrip && viewFilter != RouteViewFilter.OUTBOUND) route.effectiveReturnStops else emptyList())
         .filter { it.hasCoordinates }
         .forEach { p -> allLatLngs += LatLng(p.latitude!!, p.longitude!!) }
 
@@ -1335,7 +1639,7 @@ private fun frameCameraForRoute(
                     .build()
             )
         } else {
-            CameraUpdateFactory.newLatLngBounds(bounds, 88)
+            CameraUpdateFactory.newLatLngBounds(bounds, 108)
         }
     } else {
         CameraUpdateFactory.newCameraPosition(
@@ -1354,41 +1658,116 @@ private fun frameCameraForRoute(
     }
 }
 
-private fun createPinBitmap(context: Context, label: String, fillColor: Int): Bitmap {
-    val density = context.resources.displayMetrics.density
-    val sizePx = (34f * density).toInt().coerceAtLeast(34)
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bmp)
-    val cx = sizePx / 2f
-    val cy = sizePx / 2f
-    val radius = sizePx * 0.40f
+private fun shortCityName(raw: String): String {
+    val clean = raw.substringBefore(",").trim()
+    return if (clean.length > 13) clean.take(12).trimEnd() + "…" else clean
+}
 
-    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x38000000
-        style = Paint.Style.FILL
-    }
-    canvas.drawCircle(cx, cy + (1.5f * density), radius + (2.5f * density), shadowPaint)
+/**
+ * Renders a modern readable map capsule marker:
+ * [Tag badge (e.g. "Partida" / "Ida 1" / "Volta 1" / "Destino")] + City name + pointer dot.
+ */
+private fun createLabeledPinBitmap(
+    context: Context,
+    tagText: String,
+    cityText: String,
+    accentColor: Int,
+    isDark: Boolean
+): Bitmap {
+    val d = context.resources.displayMetrics.density
 
-    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
-        style = Paint.Style.FILL
-    }
-    canvas.drawCircle(cx, cy, radius + (2.2f * density), borderPaint)
-
-    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = fillColor
-        style = Paint.Style.FILL
-    }
-    canvas.drawCircle(cx, cy, radius, fillPaint)
-
-    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.WHITE
-        textSize = (if (label.length >= 2) 10.5f else 13f) * density
+        textSize = 10.5f * d
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        textAlign = Paint.Align.CENTER
     }
-    val textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f
-    canvas.drawText(label, cx, textY, textPaint)
+    val cityPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isDark) android.graphics.Color.WHITE else 0xFF111827.toInt()
+        textSize = 11f * d
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+
+    val tagPadH = 6f * d
+    val tagW = tagPaint.measureText(tagText) + tagPadH * 2f
+    val cityW = cityPaint.measureText(cityText)
+    val outerPadL = 4f * d
+    val gap = 5f * d
+    val outerPadR = 8f * d
+    val pillH = 26f * d
+    val pillW = outerPadL + tagW + gap + cityW + outerPadR
+    val pointerGap = 4f * d
+    val dotR = 4.5f * d
+    val shadowPad = 3f * d
+
+    val totalW = (pillW + shadowPad * 2f).toInt().coerceAtLeast(48)
+    val totalH = (pillH + pointerGap + dotR * 2f + shadowPad * 2f).toInt().coerceAtLeast(40)
+
+    val bmp = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+
+    val pillRect = RectF(shadowPad, shadowPad, shadowPad + pillW, shadowPad + pillH)
+    val corner = pillH / 2f
+
+    // Soft drop shadow behind pill
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x35000000
+        style = Paint.Style.FILL
+    }
+    val shadowRect = RectF(pillRect.left, pillRect.top + 1.5f * d, pillRect.right, pillRect.bottom + 1.5f * d)
+    canvas.drawRoundRect(shadowRect, corner, corner, shadowPaint)
+
+    // Pill background
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isDark) 0xF21E293B.toInt() else 0xF8FFFFFF.toInt()
+        style = Paint.Style.FILL
+    }
+    canvas.drawRoundRect(pillRect, corner, corner, bgPaint)
+
+    // Subtle colored outline
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
+        style = Paint.Style.STROKE
+        strokeWidth = 1.4f * d
+    }
+    canvas.drawRoundRect(pillRect, corner, corner, strokePaint)
+
+    // Left colored tag pill
+    val tagMargin = 3.5f * d
+    val tagRect = RectF(
+        pillRect.left + outerPadL,
+        pillRect.top + tagMargin,
+        pillRect.left + outerPadL + tagW,
+        pillRect.bottom - tagMargin
+    )
+    val tagBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
+        style = Paint.Style.FILL
+    }
+    canvas.drawRoundRect(tagRect, tagRect.height() / 2f, tagRect.height() / 2f, tagBgPaint)
+
+    // Tag text
+    val tagTextX = tagRect.left + tagPadH
+    val tagTextY = tagRect.centerY() - (tagPaint.descent() + tagPaint.ascent()) / 2f
+    canvas.drawText(tagText, tagTextX, tagTextY, tagPaint)
+
+    // City text
+    val cityTextX = tagRect.right + gap
+    val cityTextY = pillRect.centerY() - (cityPaint.descent() + cityPaint.ascent()) / 2f
+    canvas.drawText(cityText, cityTextX, cityTextY, cityPaint)
+
+    // Anchor pin dot centered at bottom
+    val dotCx = totalW / 2f
+    val dotCy = pillRect.bottom + pointerGap + dotR
+    val dotOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(dotCx, dotCy, dotR + 1.8f * d, dotOuter)
+    val dotInner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(dotCx, dotCy, dotR, dotInner)
 
     return bmp
 }
