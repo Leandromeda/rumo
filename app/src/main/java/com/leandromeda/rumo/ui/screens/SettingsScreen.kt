@@ -19,7 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,11 +49,15 @@ import com.leandromeda.rumo.BuildConfig
 import com.leandromeda.rumo.data.local.AppPreferences
 import com.leandromeda.rumo.domain.model.ThemeMode
 import com.leandromeda.rumo.ui.components.MinimalCard
+import com.leandromeda.rumo.update.AppUpdateState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     preferences: AppPreferences,
+    updateState: AppUpdateState = AppUpdateState.Idle,
+    onCheckForUpdates: () -> Unit = {},
+    onOpenUpdateDialog: () -> Unit = {},
     onBack: () -> Unit,
     onOpenHelp: () -> Unit,
     onStartTutorial: () -> Unit,
@@ -270,6 +276,58 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val pendingUpdateInfo = when (updateState) {
+                        is AppUpdateState.Available -> updateState.info
+                        is AppUpdateState.Downloading -> updateState.info
+                        is AppUpdateState.ReadyToInstall -> updateState.info
+                        else -> null
+                    }
+                    if (pendingUpdateInfo != null) {
+                        Button(
+                            onClick = onOpenUpdateDialog,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Atualizar para v${pendingUpdateInfo.versionName}")
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onCheckForUpdates,
+                            enabled = updateState !is AppUpdateState.Checking,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            if (updateState is AppUpdateState.Checking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Verificando...")
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Verificar atualizações")
+                            }
+                        }
+                    }
+                    if (updateState is AppUpdateState.UpToDate) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Você já está na versão mais recente do Rumo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }

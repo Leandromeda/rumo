@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -53,24 +54,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.leandromeda.rumo.R
 import com.leandromeda.rumo.domain.model.SyncTransport
 import com.leandromeda.rumo.domain.model.TripOverview
 import com.leandromeda.rumo.ui.components.Formatters
 import com.leandromeda.rumo.ui.components.MinimalCard
 import com.leandromeda.rumo.ui.components.SharedPrivateProportionBar
+import com.leandromeda.rumo.update.AppUpdateInfo
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalTextApi::class)
 @Composable
 fun TripsListScreen(
     trips: List<TripOverview>,
     selfDisplayName: String,
     isJoining: Boolean,
     joinError: String?,
+    availableUpdate: AppUpdateInfo? = null,
+    onOpenUpdateClick: () -> Unit = {},
     onOpenTrip: (String) -> Unit,
     onCreateTrip: (name: String, destination: String, currency: String, friends: List<String>) -> Unit,
     onJoinTripByCode: (String, () -> Unit) -> Unit,
@@ -81,6 +90,21 @@ fun TripsListScreen(
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
+
+    val handwrittenFamily = remember {
+        FontFamily(
+            Font(
+                resId = R.font.caveat_handwritten,
+                weight = FontWeight.Medium,
+                variationSettings = FontVariation.Settings(FontVariation.weight(550))
+            ),
+            Font(
+                resId = R.font.caveat_handwritten,
+                weight = FontWeight.Bold,
+                variationSettings = FontVariation.Settings(FontVariation.weight(700))
+            )
+        )
+    }
 
     LaunchedEffect(openCreateDialogTrigger) {
         if (openCreateDialogTrigger > 0) {
@@ -97,16 +121,38 @@ fun TripsListScreen(
                     scrolledContainerColor = MaterialTheme.colorScheme.background
                 ),
                 title = {
-                    Column {
-                        Text(
-                            text = "Rumo",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Contas de viagem · Compartilhado & Particular",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Rumo",
+                                fontFamily = handwrittenFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 42.sp,
+                                lineHeight = 42.sp,
+                                letterSpacing = 0.5.sp,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "Contas de viagem · Compartilhado & Particular",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Image(
+                            painter = painterResource(id = R.drawable.maritaca_mascot),
+                            contentDescription = "Maritaca do Rumo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(66.dp)
                         )
                     }
                 },
@@ -146,15 +192,29 @@ fun TripsListScreen(
         }
     ) { innerPadding ->
         if (trips.isEmpty()) {
-            EmptyTripsState(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(horizontal = 24.dp),
-                onCreateClick = { showCreateDialog = true },
-                onJoinClick = { showJoinDialog = true },
-                onTutorialClick = onStartTutorial
-            )
+            ) {
+                if (availableUpdate != null) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        UpdateAvailableBanner(
+                            info = availableUpdate,
+                            onClick = onOpenUpdateClick
+                        )
+                    }
+                }
+                EmptyTripsState(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    onCreateClick = { showCreateDialog = true },
+                    onJoinClick = { showJoinDialog = true },
+                    onTutorialClick = onStartTutorial
+                )
+            }
         } else {
             LazyColumn(
                 modifier = Modifier
@@ -163,6 +223,14 @@ fun TripsListScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (availableUpdate != null) {
+                    item(key = "app_update_banner") {
+                        UpdateAvailableBanner(
+                            info = availableUpdate,
+                            onClick = onOpenUpdateClick
+                        )
+                    }
+                }
                 items(trips, key = { it.trip.id }) { overview ->
                     TripOverviewCard(
                         overview = overview,
@@ -193,6 +261,61 @@ fun TripsListScreen(
                 onJoinTripByCode(code) { showJoinDialog = false }
             }
         )
+    }
+}
+
+@Composable
+private fun UpdateAvailableBanner(
+    info: AppUpdateInfo,
+    onClick: () -> Unit
+) {
+    MinimalCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Nova versão v${info.versionName} disponível",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Toque para baixar e instalar direto no app",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "Atualizar",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            }
+        }
     }
 }
 

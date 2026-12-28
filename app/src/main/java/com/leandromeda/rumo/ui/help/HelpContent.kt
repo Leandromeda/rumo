@@ -179,7 +179,8 @@ object HelpContent {
                 "A sincronização de fotos anexadas das notas vem desativada por padrão para economizar internet e armazenamento.",
                 "Você pode habilitá-la em Ajustes > Sincronizar fotos das notas fiscais (as fotos são compactadas em WebP e criptografadas ponta a ponta).",
                 "Em viagens compartilhadas, prevalece sempre a configuração escolhida por quem criou a viagem.",
-                "O link oficial da nota fiscal (QR Code SEFAZ) e a lista de itens são sempre sincronizados por serem leves e úteis para conferência do grupo."
+                "O link oficial da nota fiscal (QR Code SEFAZ) e a lista de itens são sempre sincronizados por serem leves e úteis para conferência do grupo.",
+                "Atualizações no próprio app: ao abrir o Rumo, o app verifica silenciosamente se há uma nova versão publicada no GitHub e permite baixar e instalar a atualização direto pelo aplicativo (você também pode verificar manualmente em Ajustes > Verificar atualizações)."
             )
         )
     )

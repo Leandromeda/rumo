@@ -1,5 +1,6 @@
 package com.leandromeda.rumo.ui.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -19,6 +20,10 @@ import com.leandromeda.rumo.domain.model.Trip
 import com.leandromeda.rumo.domain.model.TripFinancialSummary
 import com.leandromeda.rumo.domain.model.TripOverview
 import com.leandromeda.rumo.sync.NearbyBluetoothPeer
+import com.leandromeda.rumo.update.AppUpdateInfo
+import com.leandromeda.rumo.update.AppUpdateManager
+import com.leandromeda.rumo.update.AppUpdateState
+import com.leandromeda.rumo.update.InstallLaunchResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 
 data class TripDetailState(
     val trip: Trip? = null,
@@ -52,6 +58,7 @@ data class SavedExpenseHighlight(
 )
 
 class RumoViewModel(
+    private val appContext: Context,
     private val repository: TripRepository,
     private val preferencesStore: PreferencesStore
 ) : ViewModel() {
@@ -68,6 +75,12 @@ class RumoViewModel(
     private val _savedExpenseHighlight = MutableStateFlow<SavedExpenseHighlight?>(null)
     val savedExpenseHighlight: StateFlow<SavedExpenseHighlight?> = _savedExpenseHighlight.asStateFlow()
 
+    private val _updateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
+
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
     val bluetoothPeers: StateFlow<List<NearbyBluetoothPeer>> =
         repository.bluetoothSyncManager.peers
 
@@ -78,6 +91,11 @@ class RumoViewModel(
         repository.bluetoothSyncManager.isDiscovering
 
     private var bluetoothHostJob: Job? = null
+    private var updateDownloadJob: Job? = null
+
+    init {
+        checkForUpdates(manual = false)
+    }
 
     fun observeTripDetail(tripId: String): Flow<TripDetailState> {
         viewModelScope.launch {
@@ -391,8 +409,104 @@ class RumoViewModel(
         }
     }
 
+    fun checkForUpdates(manual: Boolean) {
+        val current = _updateState.value
+        if (current is AppUpdateState.Downloading || current is AppUpdateState.ReadyToInstall) {
+            if (manual) _showUpdateDialog.value = true
+            return
+        }
+        viewModelScope.launch {
+            if (manual) {
+                _updateState.value = AppUpdateState.Checking
+            }
+            AppUpdateManager.checkLatestRelease().fold(
+                onSuccess = { info ->
+                    if (info != null) {
+                        _updateState.value = AppUpdateState.Available(info)
+                        if (manual) {
+                            _showUpdateDialog.value = true
+                        }
+                    } else if (manual) {
+                        _updateState.value = AppUpdateState.UpToDate
+                    }
+                },
+                onFailure = { err ->
+                    if (manual) {
+                        _updateState.value = AppUpdateState.Error(
+                            message = err.message ?: "Não foi possível verificar atualizações."
+                        )
+                        _showUpdateDialog.value = true
+                    }
+                }
+            )
+        }
+    }
+
+    fun openUpdateDialog() {
+        _showUpdateDialog.value = true
+    }
+
+    fun dismissUpdateDialog() {
+        _showUpdateDialog.value = false
+        if (_updateState.value is AppUpdateState.Error) {
+            _updateState.value = AppUpdateState.Idle
+        }
+    }
+
+    fun downloadAndInstallUpdate(info: AppUpdateInfo) {
+        if (updateDownloadJob?.isActive == true) return
+        _showUpdateDialog.value = true
+        updateDownloadJob = viewModelScope.launch {
+            _updateState.value = AppUpdateState.Downloading(info, 0L, info.apkSizeBytes)
+            val result = AppUpdateManager.downloadUpdateApk(
+                context = appContext,
+                info = info,
+                onProgress = { downloaded, total ->
+                    _updateState.value = AppUpdateState.Downloading(info, downloaded, total)
+                }
+            )
+            result.fold(
+                onSuccess = { file ->
+                    installReadyApk(info, file.absolutePath)
+                },
+                onFailure = { err ->
+                    _updateState.value = AppUpdateState.Error(
+                        message = err.message ?: "Falha ao baixar a atualização.",
+                        fallbackUrl = info.releaseHtmlUrl
+                    )
+                }
+            )
+        }
+    }
+
+    fun installReadyApk(info: AppUpdateInfo, apkPath: String) {
+        when (val result = AppUpdateManager.launchApkInstaller(appContext, File(apkPath))) {
+            InstallLaunchResult.Launched -> {
+                _updateState.value = AppUpdateState.ReadyToInstall(
+                    info = info,
+                    apkPath = apkPath,
+                    needsPermission = false
+                )
+            }
+            InstallLaunchResult.NeedsPermission -> {
+                _updateState.value = AppUpdateState.ReadyToInstall(
+                    info = info,
+                    apkPath = apkPath,
+                    needsPermission = true
+                )
+            }
+            is InstallLaunchResult.Failed -> {
+                _updateState.value = AppUpdateState.Error(
+                    message = result.message,
+                    fallbackUrl = info.releaseHtmlUrl
+                )
+            }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
+        updateDownloadJob?.cancel()
         repository.bluetoothSyncManager.stopHosting()
         repository.bluetoothSyncManager.stopDiscovery()
     }
@@ -402,7 +516,11 @@ class RumoViewModel(
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    RumoViewModel(container.tripRepository, container.preferencesStore) as T
+                    RumoViewModel(
+                        appContext = container.appContext,
+                        repository = container.tripRepository,
+                        preferencesStore = container.preferencesStore
+                    ) as T
             }
     }
 }

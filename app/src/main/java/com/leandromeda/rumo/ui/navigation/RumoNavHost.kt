@@ -18,6 +18,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.SyncStatus
+import com.leandromeda.rumo.ui.components.AppUpdateDialog
 import com.leandromeda.rumo.ui.help.HelpContent
 import com.leandromeda.rumo.ui.help.HelpScreen
 import com.leandromeda.rumo.ui.help.InteractiveTutorialOverlay
@@ -29,6 +30,7 @@ import com.leandromeda.rumo.ui.screens.TripDetailScreen
 import com.leandromeda.rumo.ui.screens.TripsListScreen
 import com.leandromeda.rumo.ui.viewmodel.RumoViewModel
 import com.leandromeda.rumo.ui.viewmodel.TripDetailState
+import com.leandromeda.rumo.update.AppUpdateState
 
 private object Routes {
     const val TRIPS = "trips"
@@ -55,6 +57,15 @@ fun RumoNavHost(viewModel: RumoViewModel) {
     val isBluetoothHosting by viewModel.isBluetoothHosting.collectAsState()
     val isBluetoothDiscovering by viewModel.isBluetoothDiscovering.collectAsState()
     val savedExpenseHighlight by viewModel.savedExpenseHighlight.collectAsState()
+    val updateState by viewModel.updateState.collectAsState()
+    val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
+
+    val availableUpdate = when (val st = updateState) {
+        is AppUpdateState.Available -> st.info
+        is AppUpdateState.Downloading -> st.info
+        is AppUpdateState.ReadyToInstall -> st.info
+        else -> null
+    }
 
     var joinError by remember { mutableStateOf<String?>(null) }
     var tutorialStepIndex by remember { mutableStateOf<Int?>(null) }
@@ -142,6 +153,8 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                     selfDisplayName = preferences.userDisplayName,
                     isJoining = syncStatus is SyncStatus.InProgress,
                     joinError = joinError,
+                    availableUpdate = availableUpdate,
+                    onOpenUpdateClick = viewModel::openUpdateDialog,
                     onOpenTrip = { tripId ->
                         navController.navigate(Routes.tripDetail(tripId))
                     },
@@ -345,6 +358,9 @@ fun RumoNavHost(viewModel: RumoViewModel) {
             composable(Routes.SETTINGS) {
                 SettingsScreen(
                     preferences = preferences,
+                    updateState = updateState,
+                    onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                    onOpenUpdateDialog = viewModel::openUpdateDialog,
                     onBack = { navController.popBackStack() },
                     onOpenHelp = { navController.navigate(Routes.HELP) },
                     onStartTutorial = ::startInteractiveTutorial,
@@ -362,6 +378,15 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                     onStartInteractiveTutorial = ::startInteractiveTutorial
                 )
             }
+        }
+
+        if (showUpdateDialog) {
+            AppUpdateDialog(
+                state = updateState,
+                onStartDownload = viewModel::downloadAndInstallUpdate,
+                onInstallReadyApk = viewModel::installReadyApk,
+                onDismiss = viewModel::dismissUpdateDialog
+            )
         }
 
         InteractiveTutorialOverlay(

@@ -9,6 +9,7 @@ import com.leandromeda.rumo.sync.InternetSyncClient
 import org.maplibre.android.MapLibre
 
 class AppContainer(application: Application) {
+    val appContext: android.content.Context = application.applicationContext
     val database: RumoDatabase = RumoDatabase.getInstance(application)
     val preferencesStore: PreferencesStore = PreferencesStore(application)
     val internetSyncClient: InternetSyncClient = InternetSyncClient()
