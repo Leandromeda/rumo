@@ -28,6 +28,7 @@
 -dontwarn okio.**
 -dontwarn javax.annotation.**
 
-# osmdroid (OpenStreetMap)
--dontwarn org.osmdroid.**
--keep class org.osmdroid.** { *; }
+# MapLibre Native Android
+-dontwarn org.maplibre.**
+-keep class org.maplibre.android.** { *; }
+-keep class org.maplibre.geojson.** { *; }

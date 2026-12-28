@@ -6,8 +6,7 @@ import com.leandromeda.rumo.data.local.RumoDatabase
 import com.leandromeda.rumo.data.repository.TripRepository
 import com.leandromeda.rumo.sync.BluetoothSyncManager
 import com.leandromeda.rumo.sync.InternetSyncClient
-import org.osmdroid.config.Configuration
-import java.io.File
+import org.maplibre.android.MapLibre
 
 class AppContainer(application: Application) {
     val database: RumoDatabase = RumoDatabase.getInstance(application)
@@ -29,12 +28,7 @@ class RumoApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        val osmConfig = Configuration.getInstance()
-        osmConfig.userAgentValue = "RumoAndroid/${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})"
-        val osmBase = File(cacheDir, "osmdroid").apply { mkdirs() }
-        val osmTiles = File(osmBase, "tiles").apply { mkdirs() }
-        osmConfig.osmdroidBasePath = osmBase
-        osmConfig.osmdroidTileCache = osmTiles
+        runCatching { MapLibre.getInstance(this) }
         container = AppContainer(this)
     }
 }
