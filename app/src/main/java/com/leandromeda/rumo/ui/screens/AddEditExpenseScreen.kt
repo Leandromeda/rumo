@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -92,12 +93,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.leandromeda.rumo.domain.logic.ExpenseDayGrouper
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.Participant
 import com.leandromeda.rumo.domain.model.ReceiptItem
+import com.leandromeda.rumo.receipt.NfceQrClient
+import com.leandromeda.rumo.receipt.ParsedReceipt
+import com.leandromeda.rumo.receipt.QrReceiptResult
 import com.leandromeda.rumo.receipt.ReceiptOcrManager
 import com.leandromeda.rumo.sync.SyncReceiptItemDto
 import com.leandromeda.rumo.sync.TripSyncEngine
@@ -211,6 +218,37 @@ fun AddEditExpenseScreen(
         }
     }
 
+    fun applyParsedReceipt(parsed: ParsedReceipt, sourceLabel: String) {
+        val foundTotal = parsed.totalCents
+        if (foundTotal != null && foundTotal > 0L) {
+            amountText = Formatters.centsToEditableString(foundTotal)
+        }
+        if (parsed.items.isNotEmpty()) {
+            setReceiptItems(parsed.items)
+        }
+        if (title.isBlank() && !parsed.merchantName.isNullOrBlank()) {
+            title = parsed.merchantName
+        }
+        if (parsed.spentAtMillis != null && spentAtMillis == null && editingExpense == null) {
+            spentAtMillis = parsed.spentAtMillis
+        }
+
+        val summaryParts = buildList {
+            if (foundTotal != null) add(Formatters.currency(foundTotal, currencyCode))
+            if (parsed.items.isNotEmpty()) {
+                add("${parsed.items.size} ${if (parsed.items.size == 1) "item" else "itens"}")
+            }
+            if (parsed.totalDiscountCents > 0L) {
+                add("desc. -${Formatters.currency(parsed.totalDiscountCents, currencyCode)}")
+            }
+        }
+        ocrStatusMessage = if (summaryParts.isNotEmpty()) {
+            "$sourceLabel: ${summaryParts.joinToString(" · ")}"
+        } else {
+            "$sourceLabel · Não foi possível ler valores automaticamente"
+        }
+    }
+
     fun runReceiptOcr(filePath: String) {
         scope.launch {
             isScanningReceipt = true
@@ -218,30 +256,40 @@ fun AddEditExpenseScreen(
             val result = ReceiptOcrManager.recognizeReceipt(filePath)
             isScanningReceipt = false
             result.fold(
-                onSuccess = { parsed ->
-                    val foundTotal = parsed.totalCents
-                    if (foundTotal != null && foundTotal > 0L) {
-                        amountText = Formatters.centsToEditableString(foundTotal)
-                    }
-                    if (parsed.items.isNotEmpty()) {
-                        setReceiptItems(parsed.items)
-                    }
-                    ocrStatusMessage = when {
-                        foundTotal != null && parsed.items.isNotEmpty() ->
-                            "Reconhecido: ${Formatters.currency(foundTotal, currencyCode)} · ${parsed.items.size} ${if (parsed.items.size == 1) "item" else "itens"}"
-                        foundTotal != null ->
-                            "Valor total reconhecido: ${Formatters.currency(foundTotal, currencyCode)}"
-                        parsed.items.isNotEmpty() ->
-                            "${parsed.items.size} itens encontrados na nota"
-                        else ->
-                            "Foto anexada · Não foi possível ler valores automaticamente"
-                    }
-                },
+                onSuccess = { parsed -> applyParsedReceipt(parsed, "OCR da foto") },
                 onFailure = {
                     ocrStatusMessage = "Foto anexada · Preencha os valores manualmente"
                 }
             )
         }
+    }
+
+    fun launchQrScanner() {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        val scanner = GmsBarcodeScanning.getClient(context, options)
+        scanner.startScan()
+            .addOnSuccessListener { barcode ->
+                val raw = barcode.rawValue.orEmpty()
+                if (raw.isNotBlank()) {
+                    scope.launch {
+                        isScanningReceipt = true
+                        ocrStatusMessage = null
+                        val qrResult = NfceQrClient.resolveQrContent(raw)
+                        isScanningReceipt = false
+                        when (qrResult) {
+                            is QrReceiptResult.Success -> applyParsedReceipt(qrResult.receipt, qrResult.sourceLabel)
+                            is QrReceiptResult.CaptchaRequired -> ocrStatusMessage = qrResult.message
+                            is QrReceiptResult.Error -> ocrStatusMessage = qrResult.message
+                        }
+                    }
+                }
+            }
+            .addOnFailureListener {
+                ocrStatusMessage = "Leitor de QR Code indisponível neste aparelho. Use Câmera ou Galeria."
+            }
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -523,7 +571,7 @@ fun AddEditExpenseScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Lê valor total e itens automaticamente",
+                                text = "QR Code (precisão total) ou foto com OCR offline e ajuste de descontos",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -532,6 +580,20 @@ fun AddEditExpenseScreen(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
+
+                // Fast NFC-e / SAT QR Code button (always accessible even if photo is attached)
+                OutlinedButton(
+                    onClick = ::launchQrScanner,
+                    enabled = !isScanningReceipt,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Ler QR Code da nota (NFC-e / SAT)")
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 if (receiptImagePath == null) {
                     Row(
@@ -739,13 +801,21 @@ fun AddEditExpenseScreen(
                                         .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = item.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (item.discountCents > 0L) {
+                                            Text(
+                                                text = "Desconto aplicado: -${Formatters.currency(item.discountCents, currencyCode)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = Formatters.currency(item.amountCents, currencyCode),
@@ -1177,7 +1247,7 @@ private fun AddReceiptItemDialog(
 
 private fun encodeItems(items: List<ReceiptItem>): String {
     if (items.isEmpty()) return "[]"
-    val dtos = items.map { SyncReceiptItemDto(it.id, it.name, it.amountCents) }
+    val dtos = items.map { SyncReceiptItemDto(it.id, it.name, it.amountCents, it.discountCents) }
     return TripSyncEngine.json.encodeToString(dtos)
 }
 
@@ -1185,7 +1255,7 @@ private fun decodeItems(rawJson: String): List<ReceiptItem> {
     if (rawJson.isBlank() || rawJson == "[]") return emptyList()
     return runCatching {
         TripSyncEngine.json.decodeFromString<List<SyncReceiptItemDto>>(rawJson).map {
-            ReceiptItem(id = it.id, name = it.name, amountCents = it.amountCents)
+            ReceiptItem(id = it.id, name = it.name, amountCents = it.amountCents, discountCents = it.discountCents)
         }
     }.getOrDefault(emptyList())
 }

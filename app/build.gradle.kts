@@ -16,8 +16,8 @@ android {
         applicationId = "com.leandromeda.rumo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.0.9"
+        versionCode = 11
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -130,6 +130,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.play.services.code.scanner)
+    implementation(libs.jsoup)
     implementation(libs.androidx.exifinterface)
 
     testImplementation(libs.junit)

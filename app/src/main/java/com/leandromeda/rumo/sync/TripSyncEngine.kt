@@ -78,7 +78,8 @@ object TripSyncEngine {
                         SyncReceiptItemDto(
                             id = item.id,
                             name = item.name,
-                            amountCents = item.amountCents
+                            amountCents = item.amountCents,
+                            discountCents = item.discountCents
                         )
                     },
                     receiptImageBase64 = encodedPhoto,
@@ -267,7 +268,8 @@ object TripSyncEngine {
             ReceiptItem(
                 id = item.id,
                 name = item.name,
-                amountCents = item.amountCents
+                amountCents = item.amountCents,
+                discountCents = item.discountCents
             )
         },
         spentAt = spentAt,

@@ -487,7 +487,7 @@ class TripRepository(
 
     private fun encodeReceiptItems(items: List<ReceiptItem>): String {
         if (items.isEmpty()) return "[]"
-        val dtos = items.map { SyncReceiptItemDto(it.id, it.name, it.amountCents) }
+        val dtos = items.map { SyncReceiptItemDto(it.id, it.name, it.amountCents, it.discountCents) }
         return TripSyncEngine.json.encodeToString(dtos)
     }
 
@@ -495,7 +495,7 @@ class TripRepository(
         if (rawJson.isBlank() || rawJson == "[]") return emptyList()
         return runCatching {
             TripSyncEngine.json.decodeFromString<List<SyncReceiptItemDto>>(rawJson).map {
-                ReceiptItem(id = it.id, name = it.name, amountCents = it.amountCents)
+                ReceiptItem(id = it.id, name = it.name, amountCents = it.amountCents, discountCents = it.discountCents)
             }
         }.getOrDefault(emptyList())
     }

@@ -35,7 +35,8 @@ data class SyncParticipantDto(
 data class SyncReceiptItemDto(
     val id: String,
     val name: String,
-    val amountCents: Long
+    val amountCents: Long,
+    val discountCents: Long = 0L
 )
 
 @Serializable

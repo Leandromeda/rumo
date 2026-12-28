@@ -65,7 +65,8 @@ data class Participant(
 data class ReceiptItem(
     val id: String,
     val name: String,
-    val amountCents: Long
+    val amountCents: Long,
+    val discountCents: Long = 0L
 )
 
 data class Expense(
