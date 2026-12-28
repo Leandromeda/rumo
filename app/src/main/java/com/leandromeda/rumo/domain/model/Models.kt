@@ -48,6 +48,7 @@ data class Trip(
     val lastSyncedAt: Long? = null,
     val lastSyncTransport: SyncTransport? = null,
     val isCreatorDevice: Boolean = true,
+    val creatorDeviceId: String = "",
     val syncReceiptImages: Boolean = false,
     val syncReceiptImagesUpdatedAt: Long = 0L
 )
@@ -82,10 +83,28 @@ data class Expense(
     val receiptImagePath: String? = null,
     val receiptUrl: String? = null,
     val receiptItems: List<ReceiptItem> = emptyList(),
+    val createdByDeviceId: String = "",
+    val lastModifiedByDeviceId: String = "",
     val spentAt: Long,
     val updatedAt: Long,
     val deleted: Boolean = false
 )
+
+/**
+ * Authorization policy for shared expenses:
+ * - PRIVATE expenses are strictly local and always editable on the local device.
+ * - SHARED expenses can ONLY be edited or deleted by the expense author OR the trip creator.
+ * - Legacy expenses created before v1.3.0 (blank `createdByDeviceId`) remain editable for backward compatibility.
+ */
+object ExpensePermissions {
+    fun canEditOrDelete(expense: Expense, trip: Trip, localDeviceId: String): Boolean {
+        if (expense.visibility == ExpenseVisibility.PRIVATE) return true
+        if (trip.isCreatorDevice) return true
+        if (trip.creatorDeviceId.isNotBlank() && trip.creatorDeviceId == localDeviceId) return true
+        if (expense.createdByDeviceId.isBlank()) return true
+        return expense.createdByDeviceId == localDeviceId
+    }
+}
 
 data class TripOverview(
     val trip: Trip,

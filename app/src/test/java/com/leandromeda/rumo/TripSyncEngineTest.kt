@@ -214,4 +214,98 @@ class TripSyncEngineTest {
         )
         assertEquals(sefazUrl, merged.mergedSharedExpenses.first().receiptUrl)
     }
+
+    @Test
+    fun expensePermissions_allowsAuthorAndTripCreator_andSyncRejectsUnauthorizedEdits() {
+        val creatorId = "dev-creator"
+        val authorId = "dev-author"
+        val otherPeerId = "dev-other"
+
+        val tripAsCreator = Trip(
+            id = "t1", name = "SC", destination = "Floripa", currencyCode = "BRL",
+            syncCode = "RUMO-1111-2222", createdAt = 1L, updatedAt = 1L,
+            isCreatorDevice = true, creatorDeviceId = creatorId
+        )
+        val tripAsAuthor = tripAsCreator.copy(isCreatorDevice = false)
+        val tripAsOther = tripAsCreator.copy(isCreatorDevice = false)
+
+        val authoredExpense = Expense(
+            id = "e1", tripId = "t1", title = "Almoço", amountCents = 10_000L,
+            category = ExpenseCategory.FOOD, visibility = ExpenseVisibility.SHARED,
+            paidByParticipantId = "p2", splitParticipantIds = listOf("p1", "p2", "p3"),
+            createdByDeviceId = authorId, lastModifiedByDeviceId = authorId,
+            spentAt = 10L, updatedAt = 10L
+        )
+
+        // 1. UI/Repository permission checks
+        assertTrue(com.leandromeda.rumo.domain.model.ExpensePermissions.canEditOrDelete(authoredExpense, tripAsAuthor, authorId))
+        assertTrue(com.leandromeda.rumo.domain.model.ExpensePermissions.canEditOrDelete(authoredExpense, tripAsCreator, creatorId))
+        assertEquals(
+            false,
+            com.leandromeda.rumo.domain.model.ExpensePermissions.canEditOrDelete(authoredExpense, tripAsOther, otherPeerId)
+        )
+
+        val p1 = Participant("p1", "t1", "Criador", 0, true, 1L)
+        val p2 = Participant("p2", "t1", "Autor", 1, false, 1L)
+
+        // 2. Unauthorized third-party remote edit/delete is REJECTED during sync merge
+        val unauthorizedEdit = authoredExpense.copy(
+            title = "Alterado indevidamente",
+            amountCents = 99_999L,
+            deleted = true,
+            lastModifiedByDeviceId = otherPeerId,
+            updatedAt = 20L
+        )
+        val badPayload = TripSyncEngine.buildOutgoingPayload(tripAsOther, listOf(p1, p2), listOf(unauthorizedEdit))
+        val rejectedMerge = TripSyncEngine.merge(
+            localTrip = tripAsCreator,
+            localParticipants = listOf(p1, p2),
+            localExpenses = listOf(authoredExpense),
+            incoming = badPayload,
+            preferredUserName = "Criador",
+            localDeviceId = creatorId
+        )
+        assertEquals("Almoço", rejectedMerge.mergedSharedExpenses.first().title)
+        assertEquals(10_000L, rejectedMerge.mergedSharedExpenses.first().amountCents)
+        assertEquals(false, rejectedMerge.mergedSharedExpenses.first().deleted)
+
+        // 3. Trip creator's remote edit IS accepted and preserves original authorId
+        val creatorEdit = authoredExpense.copy(
+            title = "Almoço corrigido pelo criador",
+            amountCents = 12_000L,
+            lastModifiedByDeviceId = creatorId,
+            updatedAt = 30L
+        )
+        val creatorPayload = TripSyncEngine.buildOutgoingPayload(tripAsCreator, listOf(p1, p2), listOf(creatorEdit), localDeviceId = creatorId)
+        val acceptedCreatorMerge = TripSyncEngine.merge(
+            localTrip = tripAsAuthor,
+            localParticipants = listOf(p1, p2),
+            localExpenses = listOf(authoredExpense),
+            incoming = creatorPayload,
+            preferredUserName = "Autor",
+            localDeviceId = authorId
+        )
+        assertEquals("Almoço corrigido pelo criador", acceptedCreatorMerge.mergedSharedExpenses.first().title)
+        assertEquals(12_000L, acceptedCreatorMerge.mergedSharedExpenses.first().amountCents)
+        assertEquals(authorId, acceptedCreatorMerge.mergedSharedExpenses.first().createdByDeviceId)
+
+        // 4. Expense author's own remote edit IS accepted
+        val authorEdit = authoredExpense.copy(
+            title = "Almoço atualizado pelo autor",
+            amountCents = 11_000L,
+            lastModifiedByDeviceId = authorId,
+            updatedAt = 40L
+        )
+        val authorPayload = TripSyncEngine.buildOutgoingPayload(tripAsAuthor, listOf(p1, p2), listOf(authorEdit))
+        val acceptedAuthorMerge = TripSyncEngine.merge(
+            localTrip = tripAsCreator,
+            localParticipants = listOf(p1, p2),
+            localExpenses = acceptedCreatorMerge.mergedSharedExpenses,
+            incoming = authorPayload,
+            preferredUserName = "Criador",
+            localDeviceId = creatorId
+        )
+        assertEquals("Almoço atualizado pelo autor", acceptedAuthorMerge.mergedSharedExpenses.first().title)
+        assertEquals(11_000L, acceptedAuthorMerge.mergedSharedExpenses.first().amountCents)
+    }
 }

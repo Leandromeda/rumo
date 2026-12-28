@@ -139,6 +139,7 @@ fun AddEditExpenseScreen(
     participants: List<Participant>,
     editingExpenseId: String?,
     editingExpense: Expense?,
+    canEdit: Boolean = true,
     onBack: () -> Unit,
     onSave: (
         expenseId: String?,
@@ -397,7 +398,7 @@ fun AddEditExpenseScreen(
     }
 
     fun requestExit() {
-        if (hasUnsavedChanges) {
+        if (canEdit && hasUnsavedChanges) {
             showDiscardDialog = true
         } else {
             onBack()
@@ -405,6 +406,7 @@ fun AddEditExpenseScreen(
     }
 
     fun removeReceiptItem(item: ReceiptItem) {
+        if (!canEdit) return
         val updated = receiptItems.filterNot { it.id == item.id }
         setReceiptItems(updated)
         val newSum = updated.sumOf { it.amountCents }
@@ -433,12 +435,16 @@ fun AddEditExpenseScreen(
                 },
                 title = {
                     Text(
-                        text = if (editingExpenseId == null) "Novo gasto" else "Editar gasto",
+                        text = when {
+                            !canEdit -> "Detalhes do gasto"
+                            editingExpenseId == null -> "Novo gasto"
+                            else -> "Editar gasto"
+                        },
                         style = MaterialTheme.typography.titleMedium
                     )
                 },
                 actions = {
-                    if (editingExpense != null && onDelete != null) {
+                    if (canEdit && editingExpense != null && onDelete != null) {
                         IconButton(onClick = { showDeleteDialog = true }) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
@@ -451,49 +457,51 @@ fun AddEditExpenseScreen(
             )
         },
         bottomBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .imePadding()
+            if (canEdit) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 2.dp
                 ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Button(
-                        onClick = {
-                            val cents = parsedCents ?: return@Button
-                            val resolvedTitle = resolveExpenseTitle(title, category)
-                            val effectivePayer = if (visibility == ExpenseVisibility.PRIVATE) {
-                                defaultSelf?.id.orEmpty()
-                            } else {
-                                paidById.ifBlank { defaultSelf?.id.orEmpty() }
-                            }
-                            onSave(
-                                editingExpense?.id,
-                                resolvedTitle,
-                                cents,
-                                category,
-                                visibility,
-                                effectivePayer,
-                                if (visibility == ExpenseVisibility.SHARED) selectedSplitIds else emptyList(),
-                                notes.trim(),
-                                spentAtMillis ?: editingExpense?.spentAt ?: System.currentTimeMillis(),
-                                receiptImagePath,
-                                receiptUrl,
-                                receiptItems
-                            )
-                        },
-                        enabled = canSave,
-                        shape = RoundedCornerShape(16.dp),
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .height(52.dp)
+                            .navigationBarsPadding()
+                            .imePadding()
                     ) {
-                        Text(if (editingExpenseId == null) "Salvar gasto" else "Atualizar gasto")
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        Button(
+                            onClick = {
+                                val cents = parsedCents ?: return@Button
+                                val resolvedTitle = resolveExpenseTitle(title, category)
+                                val effectivePayer = if (visibility == ExpenseVisibility.PRIVATE) {
+                                    defaultSelf?.id.orEmpty()
+                                } else {
+                                    paidById.ifBlank { defaultSelf?.id.orEmpty() }
+                                }
+                                onSave(
+                                    editingExpense?.id,
+                                    resolvedTitle,
+                                    cents,
+                                    category,
+                                    visibility,
+                                    effectivePayer,
+                                    if (visibility == ExpenseVisibility.SHARED) selectedSplitIds else emptyList(),
+                                    notes.trim(),
+                                    spentAtMillis ?: editingExpense?.spentAt ?: System.currentTimeMillis(),
+                                    receiptImagePath,
+                                    receiptUrl,
+                                    receiptItems
+                                )
+                            },
+                            enabled = canSave,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .height(52.dp)
+                        ) {
+                            Text(if (editingExpenseId == null) "Salvar gasto" else "Atualizar gasto")
+                        }
                     }
                 }
             }
@@ -507,35 +515,61 @@ fun AddEditExpenseScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Segmented toggle: SHARED (default) vs PRIVATE
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = visibility == ExpenseVisibility.SHARED,
-                    onClick = { visibilityName = ExpenseVisibility.SHARED.name },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Groups,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+            if (!canEdit) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Compartilhado")
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Somente leitura · Apenas quem registrou este gasto ou quem criou a viagem pode editar ou excluir.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                SegmentedButton(
-                    selected = visibility == ExpenseVisibility.PRIVATE,
-                    onClick = { visibilityName = ExpenseVisibility.PRIVATE.name },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+            }
+
+            // Segmented toggle: SHARED (default) vs PRIVATE
+            if (canEdit) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = visibility == ExpenseVisibility.SHARED,
+                        onClick = { visibilityName = ExpenseVisibility.SHARED.name },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Groups,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    ) {
+                        Text("Compartilhado")
                     }
-                ) {
-                    Text("Particular")
+                    SegmentedButton(
+                        selected = visibility == ExpenseVisibility.PRIVATE,
+                        onClick = { visibilityName = ExpenseVisibility.PRIVATE.name },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    ) {
+                        Text("Particular")
+                    }
                 }
             }
 
@@ -568,243 +602,258 @@ fun AddEditExpenseScreen(
                 }
             }
 
-            // Optional Receipt Attachment + Offline OCR Card
-            MinimalCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.ReceiptLong,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = "Nota fiscal (opcional)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "QR Code (salva link da nota para o grupo) ou foto com OCR offline",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Fast NFC-e / SAT QR Code button (always accessible even if photo is attached)
-                OutlinedButton(
-                    onClick = ::launchQrScanner,
-                    enabled = !isScanningReceipt,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Ler QR Code da nota (NFC-e / SAT)")
-                }
-
-                val savedUrl = receiptUrl
-                if (!savedUrl.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val hostLabel = remember(savedUrl) {
-                        runCatching { java.net.URI(savedUrl).host?.removePrefix("www.") }.getOrNull()
-                            ?: "Portal da SEFAZ"
-                    }
+            // Optional Receipt Attachment + Offline OCR Card (in read-only mode, show only if a link or photo exists)
+            if (canEdit || !receiptUrl.isNullOrBlank() || receiptImagePath != null) {
+                MinimalCard {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-                            .clickable { runCatching { uriHandler.openUri(savedUrl) } }
-                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Link oficial da nota salvo",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.ReceiptLong,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
                             )
-                            Text(
-                                text = "$hostLabel · Toque para abrir a fonte original",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = if (canEdit) "Nota fiscal (opcional)" else "Nota fiscal",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (canEdit) {
+                                        "QR Code (salva link da nota para o grupo) ou foto com OCR offline"
+                                    } else {
+                                        "Consulte o link oficial da SEFAZ ou amplie a foto anexada"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = { receiptUrl = null },
-                            modifier = Modifier.size(32.dp)
+                    }
+
+                    if (canEdit) {
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Fast NFC-e / SAT QR Code button (always accessible even if photo is attached)
+                        OutlinedButton(
+                            onClick = ::launchQrScanner,
+                            enabled = !isScanningReceipt,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Ler QR Code da nota (NFC-e / SAT)")
+                        }
+                    }
+
+                    val savedUrl = receiptUrl
+                    if (!savedUrl.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val hostLabel = remember(savedUrl) {
+                            runCatching { java.net.URI(savedUrl).host?.removePrefix("www.") }.getOrNull()
+                                ?: "Portal da SEFAZ"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                                .clickable { runCatching { uriHandler.openUri(savedUrl) } }
+                                .padding(start = 12.dp, end = if (canEdit) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Remover link da nota",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
                             )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                if (receiptImagePath == null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                val (file, uri) = ReceiptOcrManager.createCameraCaptureTarget(context)
-                                pendingCameraFilePath = file.absolutePath
-                                cameraLauncher.launch(uri)
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Câmera")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                galleryLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Link oficial da nota salvo",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Galeria")
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 64.dp, height = 82.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { showFullReceiptDialog = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val bmp = receiptThumbnail
-                            if (bmp != null) {
-                                Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = "Nota fiscal anexada",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.ReceiptLong,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                Text(
+                                    text = "$hostLabel · Toque para abrir a fonte original",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Toque na foto para ampliar",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = { receiptImagePath?.let(::runReceiptOcr) },
-                                    enabled = !isScanningReceipt,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    shape = RoundedCornerShape(10.dp)
+                            if (canEdit) {
+                                IconButton(
+                                    onClick = { receiptUrl = null },
+                                    modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
-                                        Icons.Rounded.DocumentScanner,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text("Ler nota", style = MaterialTheme.typography.labelSmall)
-                                }
-                                TextButton(
-                                    onClick = {
-                                        receiptImagePath = null
-                                        ocrStatusMessage = null
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = "Remover",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Remover link da nota",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
                         }
                     }
-                }
 
-                if (isScanningReceipt) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp
-                        )
+                    if (receiptImagePath == null) {
+                        if (canEdit) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val (file, uri) = ReceiptOcrManager.createCameraCaptureTarget(context)
+                                        pendingCameraFilePath = file.absolutePath
+                                        cameraLauncher.launch(uri)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Câmera")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        galleryLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Galeria")
+                                }
+                            }
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 64.dp, height = 82.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { showFullReceiptDialog = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val bmp = receiptThumbnail
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = "Nota fiscal anexada",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ReceiptLong,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Toque na foto para ampliar",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (canEdit) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { receiptImagePath?.let(::runReceiptOcr) },
+                                            enabled = !isScanningReceipt,
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.DocumentScanner,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text("Ler nota", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                receiptImagePath = null
+                                                ocrStatusMessage = null
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "Remover",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (isScanningReceipt) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = "Reconhecendo valor e itens da nota...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    } else if (!ocrStatusMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Reconhecendo valor e itens da nota...",
+                            text = ocrStatusMessage.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                } else if (!ocrStatusMessage.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = ocrStatusMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                 }
             }
 
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { input ->
-                    if (input.all { it.isDigit() || it == ',' || it == '.' }) {
+                    if (canEdit && input.all { it.isDigit() || it == ',' || it == '.' }) {
                         amountText = input
                     }
                 },
+                readOnly = !canEdit,
                 label = { Text("Valor ($currencyCode)") },
                 placeholder = { Text("0,00") },
                 singleLine = true,
@@ -817,9 +866,9 @@ fun AddEditExpenseScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Itemized Receipt Breakdown (shown when items exist or receipt attached)
+            // Itemized Receipt Breakdown (shown when items exist or receipt attached while editing)
             AnimatedVisibility(
-                visible = receiptItems.isNotEmpty() || receiptImagePath != null,
+                visible = receiptItems.isNotEmpty() || (canEdit && receiptImagePath != null),
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
@@ -843,13 +892,15 @@ fun AddEditExpenseScreen(
                                 )
                             }
                         }
-                        TextButton(
-                            onClick = { showAddManualItemDialog = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Item", style = MaterialTheme.typography.labelMedium)
+                        if (canEdit) {
+                            TextButton(
+                                onClick = { showAddManualItemDialog = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Item", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
 
@@ -869,7 +920,7 @@ fun AddEditExpenseScreen(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                        .padding(start = 12.dp, end = if (canEdit) 4.dp else 12.dp, top = 6.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
@@ -895,22 +946,24 @@ fun AddEditExpenseScreen(
                                         maxLines = 1,
                                         softWrap = false
                                     )
-                                    IconButton(
-                                        onClick = { removeReceiptItem(item) },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Excluir item",
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(17.dp)
-                                        )
+                                    if (canEdit) {
+                                        IconButton(
+                                            onClick = { removeReceiptItem(item) },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Excluir item",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        if (itemsSumCents > 0L && parsedCents != itemsSumCents) {
+                        if (canEdit && itemsSumCents > 0L && parsedCents != itemsSumCents) {
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedButton(
                                 onClick = {
@@ -944,7 +997,8 @@ fun AddEditExpenseScreen(
                     ExpenseCategory.entries.forEach { item ->
                         FilterChip(
                             selected = category == item,
-                            onClick = { categoryName = item.name },
+                            onClick = { if (canEdit) categoryName = item.name },
+                            enabled = canEdit || category == item,
                             leadingIcon = {
                                 Icon(
                                     imageVector = item.icon(),
@@ -960,7 +1014,8 @@ fun AddEditExpenseScreen(
 
             OutlinedTextField(
                 value = title,
-                onValueChange = { title = it },
+                onValueChange = { if (canEdit) title = it },
+                readOnly = !canEdit,
                 label = { Text("Descrição (opcional)") },
                 placeholder = { Text("Se vazio, usa \"${category.labelPt}\"") },
                 singleLine = true,
@@ -992,7 +1047,8 @@ fun AddEditExpenseScreen(
                             participants.forEach { person ->
                                 FilterChip(
                                     selected = paidById == person.id,
-                                    onClick = { paidById = person.id },
+                                    onClick = { if (canEdit) paidById = person.id },
+                                    enabled = canEdit || paidById == person.id,
                                     label = {
                                         Text(if (person.isCurrentUser) "${person.name} (você)" else person.name)
                                     }
@@ -1031,6 +1087,7 @@ fun AddEditExpenseScreen(
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = {
+                                        if (!canEdit) return@FilterChip
                                         if (isSelected) {
                                             if (selectedSplitIds.size > 1) {
                                                 selectedSplitIds = selectedSplitIds - person.id
@@ -1039,6 +1096,7 @@ fun AddEditExpenseScreen(
                                             selectedSplitIds = selectedSplitIds + person.id
                                         }
                                     },
+                                    enabled = canEdit || isSelected,
                                     leadingIcon = if (isSelected) {
                                         {
                                             Icon(
@@ -1058,7 +1116,8 @@ fun AddEditExpenseScreen(
 
             OutlinedTextField(
                 value = notes,
-                onValueChange = { notes = it },
+                onValueChange = { if (canEdit) notes = it },
+                readOnly = !canEdit,
                 label = { Text("Observação (opcional)") },
                 placeholder = { Text("Detalhes, local, número do pedido...") },
                 maxLines = 3,
@@ -1084,13 +1143,14 @@ fun AddEditExpenseScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Data do gasto (opcional)",
+                    text = if (canEdit) "Data do gasto (opcional)" else "Data do gasto",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FilterChip(
                     selected = spentAtMillis != null && editingExpense == null,
-                    onClick = { showDatePickerDialog = true },
+                    onClick = { if (canEdit) showDatePickerDialog = true },
+                    enabled = canEdit,
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.CalendarToday,

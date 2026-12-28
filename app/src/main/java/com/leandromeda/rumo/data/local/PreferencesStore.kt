@@ -5,8 +5,10 @@ import com.leandromeda.rumo.domain.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.UUID
 
 data class AppPreferences(
+    val deviceId: String = "",
     val userDisplayName: String = "Eu",
     val onboardingCompleted: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -27,6 +29,10 @@ class PreferencesStore(context: Context) {
     val state: StateFlow<AppPreferences> = _state.asStateFlow()
 
     private fun load(): AppPreferences {
+        val deviceId = prefs.getString(KEY_DEVICE_ID, null)?.takeIf { it.isNotBlank() }
+            ?: UUID.randomUUID().toString().also { generated ->
+                prefs.edit().putString(KEY_DEVICE_ID, generated).apply()
+            }
         val storedName = prefs.getString(KEY_USER_NAME, "Eu").orEmpty().ifBlank { "Eu" }
         val completed = if (prefs.contains(KEY_ONBOARDING_COMPLETED)) {
             prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
@@ -35,6 +41,7 @@ class PreferencesStore(context: Context) {
             storedName != "Eu"
         }
         return AppPreferences(
+            deviceId = deviceId,
             userDisplayName = storedName,
             onboardingCompleted = completed,
             themeMode = ThemeMode.fromNameOrDefault(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name).orEmpty()),
@@ -100,6 +107,7 @@ class PreferencesStore(context: Context) {
     }
 
     companion object {
+        private const val KEY_DEVICE_ID = "local_device_id"
         private const val KEY_USER_NAME = "user_display_name"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_THEME_MODE = "theme_mode"

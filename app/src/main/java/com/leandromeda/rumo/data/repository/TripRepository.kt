@@ -85,6 +85,7 @@ class TripRepository(
         val tripId = UUID.randomUUID().toString()
         val syncCode = SyncCrypto.generateSyncCode()
         val creatorPhotoSync = preferencesStore.state.value.syncReceiptImages
+        val localDeviceId = preferencesStore.state.value.deviceId
 
         val trip = TripEntity(
             id = tripId,
@@ -95,6 +96,7 @@ class TripRepository(
             createdAt = now,
             updatedAt = now,
             isCreatorDevice = true,
+            creatorDeviceId = localDeviceId,
             syncReceiptImages = creatorPhotoSync,
             syncReceiptImagesUpdatedAt = now
         )
@@ -206,6 +208,17 @@ class TripRepository(
         receiptItems: List<ReceiptItem> = emptyList()
     ): Expense {
         val now = System.currentTimeMillis()
+        val localDeviceId = preferencesStore.state.value.deviceId
+        val trip = dao.getTripById(tripId)?.toDomain()
+        val existingExpense = expenseId?.let { idToFind ->
+            dao.getExpensesWithSplitsForTrip(tripId)
+                .firstOrNull { it.expense.id == idToFind }
+                ?.toDomain()
+        }
+        if (existingExpense != null && trip != null && !com.leandromeda.rumo.domain.model.ExpensePermissions.canEditOrDelete(existingExpense, trip, localDeviceId)) {
+            return existingExpense
+        }
+
         val id = expenseId ?: UUID.randomUUID().toString()
         val effectivePayerId = paidByParticipantId.ifBlank {
             ensureAtLeastOneParticipant(tripId)?.id.orEmpty()
@@ -218,6 +231,7 @@ class TripRepository(
             emptyList()
         }
         val cleanReceiptUrl = receiptUrl?.trim()?.takeIf { it.isNotBlank() }
+        val authorDeviceId = existingExpense?.createdByDeviceId?.ifBlank { localDeviceId } ?: localDeviceId
 
         val entity = ExpenseEntity(
             id = id,
@@ -233,7 +247,9 @@ class TripRepository(
             deleted = false,
             receiptImagePath = receiptImagePath,
             receiptUrl = cleanReceiptUrl,
-            receiptItemsJson = encodeReceiptItems(receiptItems)
+            receiptItemsJson = encodeReceiptItems(receiptItems),
+            createdByDeviceId = authorDeviceId,
+            lastModifiedByDeviceId = localDeviceId
         )
         dao.saveExpenseWithSplits(entity, finalSplitIds)
         if (visibility == ExpenseVisibility.SHARED) {
@@ -252,6 +268,8 @@ class TripRepository(
             receiptImagePath = receiptImagePath,
             receiptUrl = cleanReceiptUrl,
             receiptItems = receiptItems,
+            createdByDeviceId = authorDeviceId,
+            lastModifiedByDeviceId = localDeviceId,
             spentAt = spentAt,
             updatedAt = now
         )
@@ -260,8 +278,19 @@ class TripRepository(
     suspend fun deleteExpense(tripId: String, expenseId: String) {
         val existing = dao.getExpensesWithSplitsForTrip(tripId)
             .firstOrNull { it.expense.id == expenseId } ?: return
+        val localDeviceId = preferencesStore.state.value.deviceId
+        val trip = dao.getTripById(tripId)?.toDomain()
+        if (trip != null && !com.leandromeda.rumo.domain.model.ExpensePermissions.canEditOrDelete(existing.toDomain(), trip, localDeviceId)) {
+            return
+        }
         val now = System.currentTimeMillis()
-        dao.upsertExpense(existing.expense.copy(deleted = true, updatedAt = now))
+        dao.upsertExpense(
+            existing.expense.copy(
+                deleted = true,
+                updatedAt = now,
+                lastModifiedByDeviceId = localDeviceId
+            )
+        )
         if (existing.expense.visibility == ExpenseVisibility.SHARED.name) {
             touchTrip(tripId, now)
         }
@@ -402,7 +431,8 @@ class TripRepository(
                 trip = trip,
                 participants = participants,
                 expenses = expenses,
-                receiptPhotoEncoder = { path -> ReceiptOcrManager.encodeReceiptForSync(path) }
+                receiptPhotoEncoder = { path -> ReceiptOcrManager.encodeReceiptForSync(path) },
+                localDeviceId = preferencesStore.state.value.deviceId
             )
         }
 
@@ -426,7 +456,8 @@ class TripRepository(
             preferredUserName = preferencesStore.state.value.userDisplayName,
             receiptPhotoSaver = { expenseId, base64 ->
                 ReceiptOcrManager.saveSyncedReceiptBase64(appContext, expenseId, base64)
-            }
+            },
+            localDeviceId = preferencesStore.state.value.deviceId
         )
 
         val now = System.currentTimeMillis()
@@ -442,6 +473,7 @@ class TripRepository(
                 lastSyncedAt = now,
                 lastSyncTransport = transport.name,
                 isCreatorDevice = outcome.mergedTrip.isCreatorDevice,
+                creatorDeviceId = outcome.mergedTrip.creatorDeviceId,
                 syncReceiptImages = outcome.mergedTrip.syncReceiptImages,
                 syncReceiptImagesUpdatedAt = outcome.mergedTrip.syncReceiptImagesUpdatedAt
             )
@@ -477,7 +509,9 @@ class TripRepository(
                     deleted = expense.deleted,
                     receiptImagePath = expense.receiptImagePath,
                     receiptUrl = expense.receiptUrl,
-                    receiptItemsJson = encodeReceiptItems(expense.receiptItems)
+                    receiptItemsJson = encodeReceiptItems(expense.receiptItems),
+                    createdByDeviceId = expense.createdByDeviceId,
+                    lastModifiedByDeviceId = expense.lastModifiedByDeviceId
                 ),
                 expense.splitParticipantIds
             )
@@ -516,6 +550,7 @@ class TripRepository(
         lastSyncedAt = lastSyncedAt,
         lastSyncTransport = lastSyncTransport?.let { runCatching { SyncTransport.valueOf(it) }.getOrNull() },
         isCreatorDevice = isCreatorDevice,
+        creatorDeviceId = creatorDeviceId,
         syncReceiptImages = syncReceiptImages,
         syncReceiptImagesUpdatedAt = syncReceiptImagesUpdatedAt
     )
@@ -544,6 +579,8 @@ class TripRepository(
         receiptImagePath = expense.receiptImagePath,
         receiptUrl = expense.receiptUrl,
         receiptItems = decodeReceiptItems(expense.receiptItemsJson),
+        createdByDeviceId = expense.createdByDeviceId,
+        lastModifiedByDeviceId = expense.lastModifiedByDeviceId,
         spentAt = expense.spentAt,
         updatedAt = expense.updatedAt,
         deleted = expense.deleted

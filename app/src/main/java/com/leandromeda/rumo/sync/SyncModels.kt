@@ -18,6 +18,7 @@ data class SyncTripPayload(
     val updatedAt: Long,
     val syncReceiptImages: Boolean = false,
     val syncReceiptImagesUpdatedAt: Long = 0L,
+    val creatorDeviceId: String = "",
     val participants: List<SyncParticipantDto>,
     val sharedExpenses: List<SyncExpenseDto>
 )
@@ -51,6 +52,8 @@ data class SyncExpenseDto(
     val receiptItems: List<SyncReceiptItemDto> = emptyList(),
     val receiptUrl: String? = null,
     val receiptImageBase64: String? = null,
+    val createdByDeviceId: String = "",
+    val lastModifiedByDeviceId: String = "",
     val spentAt: Long,
     val updatedAt: Long,
     val deleted: Boolean = false

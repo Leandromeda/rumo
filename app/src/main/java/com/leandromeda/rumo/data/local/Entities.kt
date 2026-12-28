@@ -19,6 +19,7 @@ data class TripEntity(
     val lastSyncedAt: Long? = null,
     val lastSyncTransport: String? = null,
     val isCreatorDevice: Boolean = true,
+    val creatorDeviceId: String = "",
     val syncReceiptImages: Boolean = false,
     val syncReceiptImagesUpdatedAt: Long = 0L
 )
@@ -71,7 +72,9 @@ data class ExpenseEntity(
     val deleted: Boolean = false,
     val receiptImagePath: String? = null,
     val receiptUrl: String? = null,
-    val receiptItemsJson: String = "[]"
+    val receiptItemsJson: String = "[]",
+    val createdByDeviceId: String = "",
+    val lastModifiedByDeviceId: String = ""
 )
 
 @Entity(

@@ -259,12 +259,19 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                 val detailState by detailFlow.collectAsState(initial = TripDetailState())
                 val trip = detailState.trip ?: return@composable
                 val editingExpense = detailState.expenses.firstOrNull { it.id == expenseId }
+                val canEdit = editingExpense == null ||
+                    com.leandromeda.rumo.domain.model.ExpensePermissions.canEditOrDelete(
+                        expense = editingExpense,
+                        trip = trip,
+                        localDeviceId = preferences.deviceId
+                    )
 
                 AddEditExpenseScreen(
                     currencyCode = trip.currencyCode,
                     participants = detailState.participants,
                     editingExpenseId = expenseId,
                     editingExpense = editingExpense,
+                    canEdit = canEdit,
                     onBack = { navController.popBackStack() },
                     onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt, receiptPath, receiptUrl, receiptItems ->
                         viewModel.saveExpense(

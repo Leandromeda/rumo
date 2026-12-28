@@ -97,6 +97,7 @@ object HelpContent {
             icon = Icons.Rounded.Groups,
             bullets = listOf(
                 "Compartilhado (padrão): entra no rateio da viagem, atualiza os acertos e é sincronizado com os colegas.",
+                "Permissão de edição: apenas quem registrou o gasto ou quem criou a viagem pode editar ou excluir um gasto compartilhado. Os demais colegas abrem o registro em modo somente leitura (podendo conferir itens, ampliar a foto e abrir a Nota SEFAZ).",
                 "Particular: serve para acompanhar seus gastos pessoais da viagem; fica salvo apenas no seu celular e nunca é enviado na sincronização.",
                 "A descrição é opcional — se ficar em branco, o app usa automaticamente o nome da categoria escolhida.",
                 "Alternar entre Compartilhado e Particular preserva todos os campos preenchidos, e o app pede confirmação antes de descartar alterações não salvas.",
