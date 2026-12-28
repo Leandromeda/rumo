@@ -125,8 +125,6 @@ private sealed interface ExpenseListRow {
 fun TripDetailScreen(
     state: TripDetailState,
     savedExpenseHighlight: SavedExpenseHighlight?,
-    groupExpensesByDay: Boolean,
-    onToggleGroupByDay: (Boolean) -> Unit,
     onClearSavedHighlight: (Long) -> Unit,
     onBack: () -> Unit,
     onOpenSyncHub: () -> Unit,
@@ -167,8 +165,7 @@ fun TripDetailScreen(
         }
     }
 
-    fun buildRows(expenses: List<Expense>, grouped: Boolean): List<ExpenseListRow> {
-        if (!grouped) return expenses.map { ExpenseListRow.ExpenseItem(it) }
+    fun buildRows(expenses: List<Expense>): List<ExpenseListRow> {
         return ExpenseDayGrouper.groupByDay(expenses).flatMap { group ->
             buildList {
                 add(
@@ -184,11 +181,11 @@ fun TripDetailScreen(
         }
     }
 
-    val expenseRows = remember(filteredExpenses, groupExpensesByDay) {
-        buildRows(filteredExpenses, groupExpensesByDay)
+    val expenseRows = remember(filteredExpenses) {
+        buildRows(filteredExpenses)
     }
 
-    LaunchedEffect(savedExpenseHighlight?.token, state.expenses, groupExpensesByDay) {
+    LaunchedEffect(savedExpenseHighlight?.token, state.expenses) {
         val highlight = savedExpenseHighlight ?: return@LaunchedEffect
         val targetExpense = state.expenses.firstOrNull { it.id == highlight.expenseId } ?: return@LaunchedEffect
         selectedTab = 0
@@ -198,15 +195,14 @@ fun TripDetailScreen(
             expenseFilter = ExpenseFilter.ALL
         }
         val rowsAfterFilter = buildRows(
-            expenses = if (hiddenByFilter) state.expenses else filteredExpenses,
-            grouped = groupExpensesByDay
+            expenses = if (hiddenByFilter) state.expenses else filteredExpenses
         )
         val rowIdx = rowsAfterFilter.indexOfFirst {
             it is ExpenseListRow.ExpenseItem && it.expense.id == highlight.expenseId
         }
         if (rowIdx >= 0) {
             // Keep Hero card + summary visible for top-most items; scroll down for older edited items
-            val isTopItem = rowIdx == 0 || (groupExpensesByDay && rowIdx == 1)
+            val isTopItem = rowIdx <= 1
             val targetIndex = if (isTopItem) 0 else rowIdx + 3
             listState.animateScrollToItem(index = targetIndex)
         }
@@ -482,7 +478,7 @@ fun TripDetailScreen(
 
             when (selectedTab) {
                 0 -> {
-                    // Expense Filter Pills + 1-tap "Por dia" grouping toggle
+                    // Expense Filter Pills (expenses are permanently grouped by day below)
                     item {
                         Row(
                             modifier = Modifier
@@ -491,18 +487,6 @@ fun TripDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FilterChip(
-                                selected = groupExpensesByDay,
-                                onClick = { onToggleGroupByDay(!groupExpensesByDay) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CalendarToday,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                },
-                                label = { Text("Por dia") }
-                            )
                             ExpenseFilter.entries.forEach { filter ->
                                 FilterChip(
                                     selected = expenseFilter == filter,

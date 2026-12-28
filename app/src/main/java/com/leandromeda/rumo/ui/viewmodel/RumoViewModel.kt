@@ -352,7 +352,6 @@ class RumoViewModel(
     fun setThemeMode(mode: ThemeMode) = preferencesStore.setThemeMode(mode)
     fun setRelayServerUrl(url: String) = preferencesStore.setRelayServerUrl(url)
     fun setAutoInternetSync(enabled: Boolean) = preferencesStore.setAutoInternetSync(enabled)
-    fun setGroupExpensesByDay(enabled: Boolean) = preferencesStore.setGroupExpensesByDay(enabled)
 
     fun setSyncReceiptImages(enabled: Boolean) {
         preferencesStore.setSyncReceiptImages(enabled)

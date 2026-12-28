@@ -131,11 +131,11 @@ object HelpContent {
         ),
         HelpTopic(
             id = "group_by_day",
-            title = "Agrupamento por Dia e Data Opcional",
-            subtitle = "Visualize seus gastos dia a dia com subtotais",
+            title = "Organização por Dia e Data Opcional",
+            subtitle = "Seus gastos sempre organizados dia a dia com subtotais",
             icon = Icons.Rounded.CalendarToday,
             bullets = listOf(
-                "Na aba Gastos da viagem, toque no filtro \"Por dia\" para agrupar automaticamente os lançamentos em seções diárias (Hoje, Ontem, datas anteriores) com o subtotal de cada dia.",
+                "Na aba Gastos da viagem, todos os lançamentos ficam sempre organizados automaticamente por data (Hoje, Ontem e datas anteriores), exibindo o subtotal de cada dia.",
                 "Você não precisa preencher data ao registrar um gasto — o app usa Hoje automaticamente.",
                 "Se quiser lançar uma conta de outro dia, basta tocar no botão discreto de data na parte inferior da tela de registro."
             )
@@ -196,8 +196,8 @@ object HelpContent {
         ),
         TutorialStep(
             target = TutorialTarget.TRIP_EXPENSES,
-            title = "3. Gastos e agrupamento por dia",
-            description = "Dentro da viagem, veja o resumo financeiro no topo, filtre por Compartilhados ou Particulares e ative \"Por dia\" para ver subtotais diários.",
+            title = "3. Gastos organizados por dia",
+            description = "Dentro da viagem, veja o resumo financeiro no topo, filtre por Compartilhados ou Particulares e acompanhe todos os lançamentos já organizados por data com subtotais diários.",
             actionHint = "Gastos lidos por QR Code exibem o selo clicável \"Nota SEFAZ\" direto no cartão.",
             icon = Icons.Rounded.CalendarToday,
             requiresTripNote = "Crie sua primeira viagem para explorar esta tela ao vivo."
