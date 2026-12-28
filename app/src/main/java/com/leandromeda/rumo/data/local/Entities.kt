@@ -17,7 +17,10 @@ data class TripEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val lastSyncedAt: Long? = null,
-    val lastSyncTransport: String? = null
+    val lastSyncTransport: String? = null,
+    val isCreatorDevice: Boolean = true,
+    val syncReceiptImages: Boolean = false,
+    val syncReceiptImagesUpdatedAt: Long = 0L
 )
 
 @Entity(

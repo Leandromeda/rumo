@@ -1,5 +1,6 @@
 package com.leandromeda.rumo.data.repository
 
+import android.content.Context
 import com.leandromeda.rumo.data.local.ExpenseEntity
 import com.leandromeda.rumo.data.local.ExpenseWithSplits
 import com.leandromeda.rumo.data.local.ParticipantEntity
@@ -14,6 +15,7 @@ import com.leandromeda.rumo.domain.model.ReceiptItem
 import com.leandromeda.rumo.domain.model.SyncTransport
 import com.leandromeda.rumo.domain.model.Trip
 import com.leandromeda.rumo.domain.model.TripOverview
+import com.leandromeda.rumo.receipt.ReceiptOcrManager
 import com.leandromeda.rumo.sync.BluetoothSyncManager
 import com.leandromeda.rumo.sync.InternetSyncClient
 import com.leandromeda.rumo.sync.MergeStats
@@ -21,13 +23,16 @@ import com.leandromeda.rumo.sync.SyncCrypto
 import com.leandromeda.rumo.sync.SyncReceiptItemDto
 import com.leandromeda.rumo.sync.SyncTripPayload
 import com.leandromeda.rumo.sync.TripSyncEngine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import java.util.UUID
 
 class TripRepository(
+    private val appContext: Context,
     private val dao: RumoDao,
     private val preferencesStore: PreferencesStore,
     private val internetSyncClient: InternetSyncClient,
@@ -79,6 +84,7 @@ class TripRepository(
         val now = System.currentTimeMillis()
         val tripId = UUID.randomUUID().toString()
         val syncCode = SyncCrypto.generateSyncCode()
+        val creatorPhotoSync = preferencesStore.state.value.syncReceiptImages
 
         val trip = TripEntity(
             id = tripId,
@@ -87,7 +93,10 @@ class TripRepository(
             currencyCode = currencyCode.ifBlank { "BRL" },
             syncCode = syncCode,
             createdAt = now,
-            updatedAt = now
+            updatedAt = now,
+            isCreatorDevice = true,
+            syncReceiptImages = creatorPhotoSync,
+            syncReceiptImagesUpdatedAt = now
         )
         dao.upsertTrip(trip)
 
@@ -370,17 +379,33 @@ class TripRepository(
         return Result.success(stats)
     }
 
-    private suspend fun buildOutgoingPayloadForTrip(tripId: String): SyncTripPayload? {
-        val trip = dao.getTripById(tripId)?.toDomain() ?: return null
-        val participants = dao.getParticipantsForTrip(tripId).map { it.toDomain() }
-        val expenses = dao.getExpensesWithSplitsForTrip(tripId).map { it.toDomain() }
-        return TripSyncEngine.buildOutgoingPayload(trip, participants, expenses)
+    /**
+     * Updates receipt photo sync policy ONLY on trips created by this device (creator authority).
+     * Trips created by friends keep the creator's setting untouched.
+     */
+    suspend fun updateCreatorReceiptPhotoSync(enabled: Boolean): List<String> {
+        val now = System.currentTimeMillis()
+        dao.updateCreatorTripsReceiptSync(enabled = enabled, updatedAt = now)
+        return dao.getCreatorTripIds()
     }
+
+    private suspend fun buildOutgoingPayloadForTrip(tripId: String): SyncTripPayload? =
+        withContext(Dispatchers.IO) {
+            val trip = dao.getTripById(tripId)?.toDomain() ?: return@withContext null
+            val participants = dao.getParticipantsForTrip(tripId).map { it.toDomain() }
+            val expenses = dao.getExpensesWithSplitsForTrip(tripId).map { it.toDomain() }
+            TripSyncEngine.buildOutgoingPayload(
+                trip = trip,
+                participants = participants,
+                expenses = expenses,
+                receiptPhotoEncoder = { path -> ReceiptOcrManager.encodeReceiptForSync(path) }
+            )
+        }
 
     private suspend fun applyIncomingPayload(
         payload: SyncTripPayload,
         transport: SyncTransport
-    ): Pair<String, MergeStats> {
+    ): Pair<String, MergeStats> = withContext(Dispatchers.IO) {
         val localTrip = (dao.getTripById(payload.tripId) ?: dao.getTripBySyncCode(payload.syncCode))
             ?.toDomain()
         val targetTripId = localTrip?.id ?: payload.tripId
@@ -394,7 +419,10 @@ class TripRepository(
             localParticipants = localParticipants,
             localExpenses = localExpenses,
             incoming = normalizedIncoming,
-            preferredUserName = preferencesStore.state.value.userDisplayName
+            preferredUserName = preferencesStore.state.value.userDisplayName,
+            receiptPhotoSaver = { expenseId, base64 ->
+                ReceiptOcrManager.saveSyncedReceiptBase64(appContext, expenseId, base64)
+            }
         )
 
         val now = System.currentTimeMillis()
@@ -408,7 +436,10 @@ class TripRepository(
                 createdAt = outcome.mergedTrip.createdAt,
                 updatedAt = outcome.mergedTrip.updatedAt,
                 lastSyncedAt = now,
-                lastSyncTransport = transport.name
+                lastSyncTransport = transport.name,
+                isCreatorDevice = outcome.mergedTrip.isCreatorDevice,
+                syncReceiptImages = outcome.mergedTrip.syncReceiptImages,
+                syncReceiptImagesUpdatedAt = outcome.mergedTrip.syncReceiptImagesUpdatedAt
             )
         )
 
@@ -447,7 +478,7 @@ class TripRepository(
             )
         }
 
-        return outcome.mergedTrip.id to outcome.stats
+        outcome.mergedTrip.id to outcome.stats
     }
 
     private suspend fun touchTrip(tripId: String, now: Long) {
@@ -478,7 +509,10 @@ class TripRepository(
         createdAt = createdAt,
         updatedAt = updatedAt,
         lastSyncedAt = lastSyncedAt,
-        lastSyncTransport = lastSyncTransport?.let { runCatching { SyncTransport.valueOf(it) }.getOrNull() }
+        lastSyncTransport = lastSyncTransport?.let { runCatching { SyncTransport.valueOf(it) }.getOrNull() },
+        isCreatorDevice = isCreatorDevice,
+        syncReceiptImages = syncReceiptImages,
+        syncReceiptImagesUpdatedAt = syncReceiptImagesUpdatedAt
     )
 
     private fun ParticipantEntity.toDomain() = Participant(

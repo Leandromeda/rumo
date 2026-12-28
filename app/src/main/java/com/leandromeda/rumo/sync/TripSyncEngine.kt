@@ -4,6 +4,7 @@ import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.Participant
+import com.leandromeda.rumo.domain.model.ReceiptItem
 import com.leandromeda.rumo.domain.model.Trip
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -18,10 +19,12 @@ data class MergeOutcome(
 /**
  * Conflict-free LWW (Last-Write-Wins) CRDT sync engine for Rumo trips.
  *
- * Security & privacy invariant:
+ * Security & privacy invariants:
  * - [buildOutgoingPayload] STRICTLY excludes [ExpenseVisibility.PRIVATE] expenses.
- * - [merge] never overwrites any local PRIVATE expense and always preserves each device's
- *   local `isCurrentUser` participant identity.
+ * - Receipt photos are ONLY included when [Trip.syncReceiptImages] (governed by the trip creator)
+ *   is true and ONLY for active SHARED expenses.
+ * - [merge] never overwrites local PRIVATE expenses and preserves local `isCurrentUser`
+ *   and `isCreatorDevice` flags.
  */
 object TripSyncEngine {
 
@@ -33,7 +36,8 @@ object TripSyncEngine {
     fun buildOutgoingPayload(
         trip: Trip,
         participants: List<Participant>,
-        expenses: List<Expense>
+        expenses: List<Expense>,
+        receiptPhotoEncoder: (String) -> String? = { null }
     ): SyncTripPayload {
         val sharedOnly = expenses.filter { it.visibility == ExpenseVisibility.SHARED }
         return SyncTripPayload(
@@ -45,6 +49,8 @@ object TripSyncEngine {
             currencyCode = trip.currencyCode,
             createdAt = trip.createdAt,
             updatedAt = trip.updatedAt,
+            syncReceiptImages = trip.syncReceiptImages,
+            syncReceiptImagesUpdatedAt = trip.syncReceiptImagesUpdatedAt,
             participants = participants.map { p ->
                 SyncParticipantDto(
                     id = p.id,
@@ -55,6 +61,11 @@ object TripSyncEngine {
                 )
             },
             sharedExpenses = sharedOnly.map { e ->
+                val encodedPhoto = if (trip.syncReceiptImages && !e.deleted && !e.receiptImagePath.isNullOrBlank()) {
+                    receiptPhotoEncoder(e.receiptImagePath)
+                } else {
+                    null
+                }
                 SyncExpenseDto(
                     id = e.id,
                     title = e.title,
@@ -70,6 +81,7 @@ object TripSyncEngine {
                             amountCents = item.amountCents
                         )
                     },
+                    receiptImageBase64 = encodedPhoto,
                     spentAt = e.spentAt,
                     updatedAt = e.updatedAt,
                     deleted = e.deleted
@@ -88,9 +100,27 @@ object TripSyncEngine {
         localParticipants: List<Participant>,
         localExpenses: List<Expense>,
         incoming: SyncTripPayload,
-        preferredUserName: String
+        preferredUserName: String,
+        receiptPhotoSaver: (expenseId: String, base64: String) -> String? = { _, _ -> null }
     ): MergeOutcome {
-        val tripMetadataUpdated = localTrip == null || incoming.updatedAt > localTrip.updatedAt
+        val photoPolicyUpdated = localTrip == null ||
+            incoming.syncReceiptImagesUpdatedAt > localTrip.syncReceiptImagesUpdatedAt
+
+        val effectiveSyncReceiptImages = when {
+            localTrip == null -> incoming.syncReceiptImages
+            incoming.syncReceiptImagesUpdatedAt > localTrip.syncReceiptImagesUpdatedAt -> incoming.syncReceiptImages
+            else -> localTrip.syncReceiptImages
+        }
+        val effectiveSyncReceiptImagesUpdatedAt = when {
+            localTrip == null -> incoming.syncReceiptImagesUpdatedAt
+            incoming.syncReceiptImagesUpdatedAt > localTrip.syncReceiptImagesUpdatedAt -> incoming.syncReceiptImagesUpdatedAt
+            else -> localTrip.syncReceiptImagesUpdatedAt
+        }
+
+        val tripMetadataUpdated = localTrip == null ||
+            incoming.updatedAt > localTrip.updatedAt ||
+            photoPolicyUpdated
+
         val mergedTrip = if (localTrip == null) {
             Trip(
                 id = incoming.tripId,
@@ -99,17 +129,26 @@ object TripSyncEngine {
                 currencyCode = incoming.currencyCode,
                 syncCode = SyncCrypto.normalizeSyncCode(incoming.syncCode),
                 createdAt = incoming.createdAt,
-                updatedAt = incoming.updatedAt
-            )
-        } else if (incoming.updatedAt > localTrip.updatedAt) {
-            localTrip.copy(
-                name = incoming.name,
-                destination = incoming.destination,
-                currencyCode = incoming.currencyCode,
-                updatedAt = incoming.updatedAt
+                updatedAt = incoming.updatedAt,
+                isCreatorDevice = false,
+                syncReceiptImages = effectiveSyncReceiptImages,
+                syncReceiptImagesUpdatedAt = effectiveSyncReceiptImagesUpdatedAt
             )
         } else {
-            localTrip
+            val base = if (incoming.updatedAt > localTrip.updatedAt) {
+                localTrip.copy(
+                    name = incoming.name,
+                    destination = incoming.destination,
+                    currencyCode = incoming.currencyCode,
+                    updatedAt = incoming.updatedAt
+                )
+            } else {
+                localTrip
+            }
+            base.copy(
+                syncReceiptImages = effectiveSyncReceiptImages,
+                syncReceiptImagesUpdatedAt = effectiveSyncReceiptImagesUpdatedAt
+            )
         }
 
         val localParticipantMap = localParticipants.associateBy { it.id }
@@ -173,10 +212,30 @@ object TripSyncEngine {
 
             if (localAny == null) {
                 addedExpenses++
-                mergedSharedMap[remote.id] = remote.toDomain(mergedTrip.id, localReceiptPath = null)
+                val savedPhotoPath = if (effectiveSyncReceiptImages && !remote.deleted && !remote.receiptImageBase64.isNullOrBlank()) {
+                    receiptPhotoSaver(remote.id, remote.receiptImageBase64)
+                } else null
+                mergedSharedMap[remote.id] = remote.toDomain(mergedTrip.id, localReceiptPath = savedPhotoPath)
             } else if (remote.updatedAt > localAny.updatedAt) {
                 updatedExpenses++
-                mergedSharedMap[remote.id] = remote.toDomain(mergedTrip.id, localReceiptPath = localAny.receiptImagePath)
+                val savedPhotoPath = if (effectiveSyncReceiptImages && !remote.deleted && !remote.receiptImageBase64.isNullOrBlank()) {
+                    receiptPhotoSaver(remote.id, remote.receiptImageBase64) ?: localAny.receiptImagePath
+                } else {
+                    localAny.receiptImagePath
+                }
+                mergedSharedMap[remote.id] = remote.toDomain(mergedTrip.id, localReceiptPath = savedPhotoPath)
+            } else if (
+                effectiveSyncReceiptImages &&
+                !localAny.deleted &&
+                localAny.receiptImagePath.isNullOrBlank() &&
+                !remote.receiptImageBase64.isNullOrBlank()
+            ) {
+                // Hydrate missing receipt photo if creator enabled photo sync after expense creation
+                val savedPhotoPath = receiptPhotoSaver(remote.id, remote.receiptImageBase64)
+                if (savedPhotoPath != null) {
+                    updatedExpenses++
+                    mergedSharedMap[remote.id] = localAny.copy(receiptImagePath = savedPhotoPath)
+                }
             }
         }
 
@@ -205,7 +264,7 @@ object TripSyncEngine {
         notes = notes,
         receiptImagePath = localReceiptPath,
         receiptItems = receiptItems.map { item ->
-            com.leandromeda.rumo.domain.model.ReceiptItem(
+            ReceiptItem(
                 id = item.id,
                 name = item.name,
                 amountCents = item.amountCents

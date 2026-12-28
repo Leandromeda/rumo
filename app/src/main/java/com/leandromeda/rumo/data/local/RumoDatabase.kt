@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExpenseEntity::class,
         ExpenseSplitEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class RumoDatabase : RoomDatabase() {
@@ -31,6 +31,14 @@ abstract class RumoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trips ADD COLUMN isCreatorDevice INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE trips ADD COLUMN syncReceiptImages INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE trips ADD COLUMN syncReceiptImagesUpdatedAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): RumoDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -38,7 +46,7 @@ abstract class RumoDatabase : RoomDatabase() {
                     RumoDatabase::class.java,
                     "rumo.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

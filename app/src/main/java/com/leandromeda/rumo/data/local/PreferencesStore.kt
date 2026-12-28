@@ -11,7 +11,8 @@ data class AppPreferences(
     val onboardingCompleted: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val relayServerUrl: String = DEFAULT_RELAY_URL,
-    val autoInternetSync: Boolean = true
+    val autoInternetSync: Boolean = true,
+    val syncReceiptImages: Boolean = false
 ) {
     companion object {
         const val DEFAULT_RELAY_URL = "https://ntfy.sh"
@@ -41,7 +42,8 @@ class PreferencesStore(context: Context) {
                 .trim()
                 .trimEnd('/')
                 .ifBlank { AppPreferences.DEFAULT_RELAY_URL },
-            autoInternetSync = prefs.getBoolean(KEY_AUTO_SYNC, true)
+            autoInternetSync = prefs.getBoolean(KEY_AUTO_SYNC, true),
+            syncReceiptImages = prefs.getBoolean(KEY_SYNC_RECEIPT_IMAGES, false)
         )
     }
 
@@ -85,11 +87,17 @@ class PreferencesStore(context: Context) {
         _state.value = _state.value.copy(autoInternetSync = enabled)
     }
 
+    fun setSyncReceiptImages(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SYNC_RECEIPT_IMAGES, enabled).apply()
+        _state.value = _state.value.copy(syncReceiptImages = enabled)
+    }
+
     companion object {
         private const val KEY_USER_NAME = "user_display_name"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_RELAY_URL = "relay_server_url"
         private const val KEY_AUTO_SYNC = "auto_internet_sync"
+        private const val KEY_SYNC_RECEIPT_IMAGES = "sync_receipt_images"
     }
 }

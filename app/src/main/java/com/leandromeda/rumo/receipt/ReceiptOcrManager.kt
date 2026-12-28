@@ -167,4 +167,41 @@ object ReceiptOcrManager {
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
         return BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
     }
+
+    /**
+     * Compresses a local receipt image into a compact WebP (~25-45 KB, readable for receipts)
+     * encoded as Base64 for E2EE / Bluetooth synchronization when enabled by the trip creator.
+     */
+    fun encodeReceiptForSync(filePath: String): String? {
+        val file = File(filePath)
+        if (!file.exists()) return null
+        return runCatching {
+            val bitmap = decodeSampledBitmap(file, maxDim = 960) ?: return null
+            val baos = java.io.ByteArrayOutputStream()
+            val format = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
+            bitmap.compress(format, 58, baos)
+            bitmap.recycle()
+            java.util.Base64.getEncoder().encodeToString(baos.toByteArray())
+        }.getOrNull()
+    }
+
+    /**
+     * Decodes a synced Base64 WebP receipt image from a peer and stores it in local app storage.
+     */
+    fun saveSyncedReceiptBase64(context: Context, expenseId: String, base64: String): String? {
+        if (base64.isBlank()) return null
+        return runCatching {
+            val bytes = java.util.Base64.getDecoder().decode(base64)
+            if (bytes.isEmpty() || bytes.size > 2 * 1024 * 1024) return null
+            val safeId = expenseId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+            val dest = File(receiptsDir(context), "synced_${safeId}.webp")
+            FileOutputStream(dest).use { it.write(bytes) }
+            dest.absolutePath
+        }.getOrNull()
+    }
 }

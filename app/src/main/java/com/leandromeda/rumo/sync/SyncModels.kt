@@ -16,6 +16,8 @@ data class SyncTripPayload(
     val currencyCode: String,
     val createdAt: Long,
     val updatedAt: Long,
+    val syncReceiptImages: Boolean = false,
+    val syncReceiptImagesUpdatedAt: Long = 0L,
     val participants: List<SyncParticipantDto>,
     val sharedExpenses: List<SyncExpenseDto>
 )
@@ -46,6 +48,7 @@ data class SyncExpenseDto(
     val splitParticipantIds: List<String>,
     val notes: String = "",
     val receiptItems: List<SyncReceiptItemDto> = emptyList(),
+    val receiptImageBase64: String? = null,
     val spentAt: Long,
     val updatedAt: Long,
     val deleted: Boolean = false

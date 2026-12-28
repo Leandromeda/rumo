@@ -46,7 +46,10 @@ data class Trip(
     val createdAt: Long,
     val updatedAt: Long,
     val lastSyncedAt: Long? = null,
-    val lastSyncTransport: SyncTransport? = null
+    val lastSyncTransport: SyncTransport? = null,
+    val isCreatorDevice: Boolean = true,
+    val syncReceiptImages: Boolean = false,
+    val syncReceiptImagesUpdatedAt: Long = 0L
 )
 
 data class Participant(

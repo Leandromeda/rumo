@@ -13,6 +13,7 @@ class AppContainer(application: Application) {
     val internetSyncClient: InternetSyncClient = InternetSyncClient()
     val bluetoothSyncManager: BluetoothSyncManager = BluetoothSyncManager(application)
     val tripRepository: TripRepository = TripRepository(
+        appContext = application,
         dao = database.rumoDao(),
         preferencesStore = preferencesStore,
         internetSyncClient = internetSyncClient,

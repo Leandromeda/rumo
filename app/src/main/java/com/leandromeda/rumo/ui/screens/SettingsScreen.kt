@@ -49,7 +49,8 @@ fun SettingsScreen(
     onSaveDisplayName: (String) -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
     onSaveRelayUrl: (String) -> Unit,
-    onToggleAutoSync: (Boolean) -> Unit
+    onToggleAutoSync: (Boolean) -> Unit,
+    onToggleSyncReceiptImages: (Boolean) -> Unit
 ) {
     var nameInput by remember(preferences.userDisplayName) {
         mutableStateOf(preferences.userDisplayName)
@@ -133,7 +134,7 @@ fun SettingsScreen(
 
             item {
                 MinimalCard {
-                    Text("Sincronização via Internet", style = MaterialTheme.typography.titleMedium)
+                    Text("Sincronização", style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -151,6 +152,25 @@ fun SettingsScreen(
                         Switch(
                             checked = preferences.autoInternetSync,
                             onCheckedChange = onToggleAutoSync
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Sincronizar fotos das notas fiscais", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Envia imagens compactadas (E2EE) dos gastos compartilhados nas viagens que você criar. Em viagens de amigos, prevalece a configuração de quem criou a viagem.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.syncReceiptImages,
+                            onCheckedChange = onToggleSyncReceiptImages
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))

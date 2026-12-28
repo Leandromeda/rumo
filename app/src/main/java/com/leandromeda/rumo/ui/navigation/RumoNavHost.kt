@@ -237,7 +237,8 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                 onSaveDisplayName = viewModel::setUserDisplayName,
                 onSelectTheme = viewModel::setThemeMode,
                 onSaveRelayUrl = viewModel::setRelayServerUrl,
-                onToggleAutoSync = viewModel::setAutoInternetSync
+                onToggleAutoSync = viewModel::setAutoInternetSync,
+                onToggleSyncReceiptImages = viewModel::setSyncReceiptImages
             )
         }
     }

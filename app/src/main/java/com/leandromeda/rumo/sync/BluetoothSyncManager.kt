@@ -263,7 +263,7 @@ class BluetoothSyncManager(private val context: Context) {
         private const val SERVICE_NAME = "RumoTripSync"
         val SERVICE_UUID: UUID = UUID.fromString("8e4f9c20-6b3d-4a1e-9f72-3c5d8a1b4e60")
         private val MAGIC_HEADER = "RUMO".toByteArray(Charsets.US_ASCII)
-        private const val MAX_FRAME_BYTES = 4 * 1024 * 1024
+        private const val MAX_FRAME_BYTES = 10 * 1024 * 1024
         private const val HOST_TIMEOUT_MS = 90_000
     }
 }

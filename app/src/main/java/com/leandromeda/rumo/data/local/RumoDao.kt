@@ -37,6 +37,12 @@ interface RumoDao {
     @Query("UPDATE trips SET lastSyncedAt = :timestamp, lastSyncTransport = :transport WHERE id = :tripId")
     suspend fun updateTripSyncMeta(tripId: String, timestamp: Long, transport: String)
 
+    @Query("SELECT id FROM trips WHERE isCreatorDevice = 1")
+    suspend fun getCreatorTripIds(): List<String>
+
+    @Query("UPDATE trips SET syncReceiptImages = :enabled, syncReceiptImagesUpdatedAt = :updatedAt, updatedAt = :updatedAt WHERE isCreatorDevice = 1")
+    suspend fun updateCreatorTripsReceiptSync(enabled: Boolean, updatedAt: Long)
+
     // Participants
     @Query("SELECT * FROM participants WHERE tripId = :tripId ORDER BY isCurrentUser DESC, name ASC")
     fun observeParticipants(tripId: String): Flow<List<ParticipantEntity>>

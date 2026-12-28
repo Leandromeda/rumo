@@ -351,6 +351,18 @@ class RumoViewModel(
     fun setRelayServerUrl(url: String) = preferencesStore.setRelayServerUrl(url)
     fun setAutoInternetSync(enabled: Boolean) = preferencesStore.setAutoInternetSync(enabled)
 
+    fun setSyncReceiptImages(enabled: Boolean) {
+        preferencesStore.setSyncReceiptImages(enabled)
+        viewModelScope.launch {
+            val creatorTripIds = repository.updateCreatorReceiptPhotoSync(enabled)
+            if (preferences.value.autoInternetSync) {
+                creatorTripIds.forEach { tripId ->
+                    launch { repository.syncTripOverInternet(tripId) }
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         repository.bluetoothSyncManager.stopHosting()

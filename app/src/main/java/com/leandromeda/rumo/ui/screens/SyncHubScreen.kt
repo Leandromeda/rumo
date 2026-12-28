@@ -209,7 +209,13 @@ fun SyncHubScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Somente gastos compartilhados são sincronizados. Seus gastos particulares permanecem 100% privados neste aparelho.",
+                        text = buildString {
+                            append("Somente gastos compartilhados são sincronizados. Gastos particulares ficam 100% privados neste aparelho.")
+                            append("\n")
+                            val photoState = if (trip.syncReceiptImages) "ativada" else "desativada"
+                            val authority = if (trip.isCreatorDevice) "configurável em Ajustes" else "definido por quem criou a viagem"
+                            append("Fotos de notas fiscais nesta viagem: $photoState ($authority).")
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )

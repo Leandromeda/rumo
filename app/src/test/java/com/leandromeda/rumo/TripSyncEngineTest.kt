@@ -123,4 +123,67 @@ class TripSyncEngineTest {
         assertEquals(1, merged.stats.addedExpenses)
         assertEquals(1, merged.stats.updatedExpenses)
     }
+
+    @Test
+    fun receiptPhotoSync_defaultsOff_andCreatorSettingPrevails() {
+        val p1 = Participant("p1", "t1", "Criador", 0, true, 1L)
+        val sharedWithPhoto = Expense(
+            id = "e1", tripId = "t1", title = "Mercado", amountCents = 15_000L,
+            category = ExpenseCategory.GROCERIES, visibility = ExpenseVisibility.SHARED,
+            paidByParticipantId = "p1", splitParticipantIds = listOf("p1"),
+            receiptImagePath = "/local/receipt1.jpg",
+            spentAt = 10L, updatedAt = 10L
+        )
+
+        // 1. Default OFF: photo must NOT be included
+        val defaultTrip = Trip("t1", "Viagem", "SC", "BRL", "RUMO-1234-5678", 1L, 10L)
+        val payloadOff = TripSyncEngine.buildOutgoingPayload(
+            trip = defaultTrip,
+            participants = listOf(p1),
+            expenses = listOf(sharedWithPhoto),
+            receiptPhotoEncoder = { "ENCODED_WEBP_BASE64" }
+        )
+        assertNull(payloadOff.sharedExpenses.first().receiptImageBase64)
+
+        // 2. Creator enables photo sync: photo IS included and friend inherits creator policy
+        val creatorEnabledTrip = defaultTrip.copy(
+            isCreatorDevice = true,
+            syncReceiptImages = true,
+            syncReceiptImagesUpdatedAt = 50L
+        )
+        val payloadOn = TripSyncEngine.buildOutgoingPayload(
+            trip = creatorEnabledTrip,
+            participants = listOf(p1),
+            expenses = listOf(sharedWithPhoto),
+            receiptPhotoEncoder = { "ENCODED_WEBP_BASE64" }
+        )
+        assertEquals("ENCODED_WEBP_BASE64", payloadOn.sharedExpenses.first().receiptImageBase64)
+
+        // Friend joins trip -> isCreatorDevice = false, syncReceiptImages = true, photo saved locally
+        val friendJoin = TripSyncEngine.merge(
+            localTrip = null,
+            localParticipants = emptyList(),
+            localExpenses = emptyList(),
+            incoming = payloadOn,
+            preferredUserName = "Amigo",
+            receiptPhotoSaver = { id, _ -> "/friend/synced_$id.webp" }
+        )
+        assertEquals(false, friendJoin.mergedTrip.isCreatorDevice)
+        assertTrue(friendJoin.mergedTrip.syncReceiptImages)
+        assertEquals("/friend/synced_e1.webp", friendJoin.mergedSharedExpenses.first().receiptImagePath)
+
+        // 3. Creator later disables photo sync -> propagates to friend
+        val creatorDisabledPayload = payloadOn.copy(
+            syncReceiptImages = false,
+            syncReceiptImagesUpdatedAt = 90L
+        )
+        val friendUpdated = TripSyncEngine.merge(
+            localTrip = friendJoin.mergedTrip,
+            localParticipants = friendJoin.mergedParticipants,
+            localExpenses = friendJoin.mergedSharedExpenses,
+            incoming = creatorDisabledPayload,
+            preferredUserName = "Amigo"
+        )
+        assertEquals(false, friendUpdated.mergedTrip.syncReceiptImages)
+    }
 }
