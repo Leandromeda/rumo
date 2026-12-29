@@ -9,6 +9,7 @@ enum class ExpenseVisibility {
 
 enum class ExpenseCategory(val labelPt: String) {
     FOOD("Alimentação"),
+    DRINKS("Bebida"),
     LODGING("Hospedagem"),
     TRANSPORT("Transporte"),
     FUEL("Combustível"),

@@ -6,6 +6,7 @@ import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Hotel
+import androidx.compose.material.icons.rounded.LocalBar
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.ShoppingBag
@@ -16,6 +17,7 @@ import com.leandromeda.rumo.domain.model.ExpenseCategory
 
 fun ExpenseCategory.icon(): ImageVector = when (this) {
     ExpenseCategory.FOOD -> Icons.Rounded.Restaurant
+    ExpenseCategory.DRINKS -> Icons.Rounded.LocalBar
     ExpenseCategory.LODGING -> Icons.Rounded.Hotel
     ExpenseCategory.TRANSPORT -> Icons.Rounded.DirectionsCar
     ExpenseCategory.FUEL -> Icons.Rounded.LocalGasStation
@@ -28,6 +30,7 @@ fun ExpenseCategory.icon(): ImageVector = when (this) {
 
 fun ExpenseCategory.tintColor(): Color = when (this) {
     ExpenseCategory.FOOD -> Color(0xFFB85D3B)
+    ExpenseCategory.DRINKS -> Color(0xFF0E7C9E)
     ExpenseCategory.LODGING -> Color(0xFF3A5F7D)
     ExpenseCategory.TRANSPORT -> Color(0xFF2A7268)
     ExpenseCategory.FUEL -> Color(0xFF9C7228)

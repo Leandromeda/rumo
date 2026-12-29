@@ -73,12 +73,15 @@ object BalanceCalculator {
                 shareByMap[pid] = (shareByMap[pid] ?: 0L) + share
             }
 
-            if (ExpensePayer.isPaidByAllEqually(expense.paidByParticipantId)) {
-                // Everyone in the split paid their exact equal share -> net debt impact = 0
+            if (ExpensePayer.isPaidByAllEqually(expense.paidByParticipantId) ||
+                expense.paidByParticipantId !in activeIds
+            ) {
+                // Everyone in the split paid their exact equal share (or orphaned payer removed):
+                // preserves sharedTotalCents & per-person quotas while strictly keeping sum(netCents) == 0.
                 splitMap.forEach { (pid, share) ->
                     paidByMap[pid] = (paidByMap[pid] ?: 0L) + share
                 }
-            } else if (expense.paidByParticipantId in activeIds) {
+            } else {
                 paidByMap[expense.paidByParticipantId] =
                     (paidByMap[expense.paidByParticipantId] ?: 0L) + expense.amountCents
             }
@@ -90,7 +93,10 @@ object BalanceCalculator {
                 paidCents = paidByMap[participant.id] ?: 0L,
                 shareCents = shareByMap[participant.id] ?: 0L
             )
-        }.sortedByDescending { it.netCents }
+        }.sortedWith(
+            compareByDescending<ParticipantBalance> { it.netCents }
+                .thenBy { it.participant.id }
+        )
 
         val currentUser = activeParticipants.firstOrNull { it.isCurrentUser }
             ?: activeParticipants.firstOrNull()
@@ -116,30 +122,54 @@ object BalanceCalculator {
     }
 
     /**
-     * Greedy min-cash-flow debt simplification: pairs largest debtor with largest creditor.
+     * Deterministic debt simplification:
+     * 1. Exact-match pass: pairs any debtor and creditor with identical amounts in 1 transfer.
+     * 2. Greedy min-cash-flow pass: pairs largest remaining debtor with largest remaining creditor.
+     * Secondary sort by participant ID guarantees identical transfer lists across all devices.
      */
     fun simplifyDebts(balances: List<ParticipantBalance>): List<SettlementTransfer> {
         data class MutableAccount(val participant: Participant, var cents: Long)
 
+        val accountOrder = compareByDescending<MutableAccount> { it.cents }
+            .thenBy { it.participant.id }
+
         val creditors = balances
             .filter { it.netCents > 0L }
             .map { MutableAccount(it.participant, it.netCents) }
-            .sortedByDescending { it.cents }
+            .sortedWith(accountOrder)
             .toMutableList()
 
         val debtors = balances
             .filter { it.netCents < 0L }
             .map { MutableAccount(it.participant, -it.netCents) }
-            .sortedByDescending { it.cents }
+            .sortedWith(accountOrder)
             .toMutableList()
 
         val transfers = mutableListOf<SettlementTransfer>()
+
+        // Pass 1: exact 1-to-1 matches avoid splitting an exact settlement across multiple hops
+        for (debtor in debtors) {
+            if (debtor.cents <= 0L) continue
+            val exactCreditor = creditors.firstOrNull { it.cents == debtor.cents } ?: continue
+            val settled = debtor.cents
+            transfers += SettlementTransfer(
+                from = debtor.participant,
+                to = exactCreditor.participant,
+                amountCents = settled
+            )
+            debtor.cents = 0L
+            exactCreditor.cents = 0L
+        }
+
+        // Pass 2: greedy matching for remaining non-zero accounts
+        val remCreditors = creditors.filter { it.cents > 0L }.sortedWith(accountOrder)
+        val remDebtors = debtors.filter { it.cents > 0L }.sortedWith(accountOrder)
+
         var cIdx = 0
         var dIdx = 0
-
-        while (cIdx < creditors.size && dIdx < debtors.size) {
-            val creditor = creditors[cIdx]
-            val debtor = debtors[dIdx]
+        while (cIdx < remCreditors.size && dIdx < remDebtors.size) {
+            val creditor = remCreditors[cIdx]
+            val debtor = remDebtors[dIdx]
             val settled = min(creditor.cents, debtor.cents)
 
             if (settled > 0L) {

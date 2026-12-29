@@ -139,4 +139,105 @@ class BalanceCalculatorTest {
         assertTrue(summary.settlements.isEmpty())
         assertTrue(summary.participantBalances.all { it.netCents == 0L })
     }
+
+    @Test
+    fun orphanedRemovedPayer_preservesZeroSumInvariantAndDoesNotCorruptBalances() {
+        val eu = person("p1", "Leandro", self = true)
+        val ana = person("p2", "Ana")
+        val pedroRemoved = person("p3", "Pedro").copy(deleted = true)
+
+        val oldExpenseByRemovedPayer = Expense(
+            id = "e-old",
+            tripId = "t1",
+            title = "Bebidas",
+            amountCents = 10_000L,
+            category = ExpenseCategory.DRINKS,
+            visibility = ExpenseVisibility.SHARED,
+            paidByParticipantId = pedroRemoved.id,
+            splitParticipantIds = listOf(eu.id, ana.id, pedroRemoved.id),
+            spentAt = 10L,
+            updatedAt = 10L
+        )
+        val newExpenseByAna = Expense(
+            id = "e-new",
+            tripId = "t1",
+            title = "Almoço",
+            amountCents = 8_000L,
+            category = ExpenseCategory.FOOD,
+            visibility = ExpenseVisibility.SHARED,
+            paidByParticipantId = ana.id,
+            splitParticipantIds = listOf(eu.id, ana.id),
+            spentAt = 11L,
+            updatedAt = 11L
+        )
+
+        val summary = BalanceCalculator.computeTripSummary(
+            participants = listOf(eu, ana, pedroRemoved),
+            expenses = listOf(oldExpenseByRemovedPayer, newExpenseByAna)
+        )
+
+        assertEquals(18_000L, summary.sharedTotalCents)
+        // Zero-sum invariant MUST hold: sum(paid) == sum(share) and sum(net) == 0
+        assertEquals(
+            summary.participantBalances.sumOf { it.paidCents },
+            summary.participantBalances.sumOf { it.shareCents }
+        )
+        assertEquals(0L, summary.participantBalances.sumOf { it.netCents })
+        // Ana paid R$ 80,00 for both -> Leandro owes Ana exactly R$ 40,00
+        assertEquals(-4_000L, summary.myNetBalanceCents)
+        assertEquals(1, summary.settlements.size)
+        assertEquals(eu.id, summary.settlements.first().from.id)
+        assertEquals(ana.id, summary.settlements.first().to.id)
+        assertEquals(4_000L, summary.settlements.first().amountCents)
+    }
+
+    @Test
+    fun simplifyDebts_pairsExactMatchesFirstToMinimizeTransfers() {
+        val a = person("a", "A")
+        val b = person("b", "B")
+        val c = person("c", "C")
+        val d = person("d", "D")
+        val e = person("e", "E")
+
+        // Creditors: A (+70), B (+50) | Debtors: C (-50), D (-40), E (-30)
+        // Optimal is 3 transfers: C->B (50), D->A (40), E->A (30)
+        val balances = listOf(
+            com.leandromeda.rumo.domain.model.ParticipantBalance(a, paidCents = 7_000L, shareCents = 0L),
+            com.leandromeda.rumo.domain.model.ParticipantBalance(b, paidCents = 5_000L, shareCents = 0L),
+            com.leandromeda.rumo.domain.model.ParticipantBalance(c, paidCents = 0L, shareCents = 5_000L),
+            com.leandromeda.rumo.domain.model.ParticipantBalance(d, paidCents = 0L, shareCents = 4_000L),
+            com.leandromeda.rumo.domain.model.ParticipantBalance(e, paidCents = 0L, shareCents = 3_000L)
+        )
+
+        val transfers = BalanceCalculator.simplifyDebts(balances)
+        assertEquals(3, transfers.size)
+        assertEquals(12_000L, transfers.sumOf { it.amountCents })
+        assertTrue(transfers.any { it.from.id == "c" && it.to.id == "b" && it.amountCents == 5_000L })
+        assertTrue(transfers.any { it.from.id == "d" && it.to.id == "a" && it.amountCents == 4_000L })
+        assertTrue(transfers.any { it.from.id == "e" && it.to.id == "a" && it.amountCents == 3_000L })
+    }
+
+    @Test
+    fun parseAmountToCents_handlesBrazilianAndUsFormatsAndExactDecimals() {
+        val parse = com.leandromeda.rumo.ui.components.Formatters::parseAmountToCents
+        assertEquals(125_050L, parse("1.250,50"))
+        assertEquals(125_050L, parse("1,250.50"))
+        assertEquals(120_000L, parse("1.200"))
+        assertEquals(125_000_000L, parse("1.250.000"))
+        assertEquals(1_250L, parse("12,50"))
+        assertEquals(1_250L, parse("12.50"))
+        assertEquals(1_250L, parse("12.5"))
+        assertEquals(50L, parse("0,50"))
+        assertEquals(1_999L, parse("R$ 19,99"))
+        assertEquals(null, parse("0,004"))
+        assertEquals(null, parse("0,00"))
+        assertEquals(null, parse(""))
+    }
+
+    @Test
+    fun drinksCategory_resolvesLabelAndFallbackCleanly() {
+        assertEquals("Bebida", ExpenseCategory.DRINKS.labelPt)
+        assertEquals(ExpenseCategory.DRINKS, ExpenseCategory.fromNameOrDefault("DRINKS"))
+        assertEquals("Bebida", com.leandromeda.rumo.ui.screens.resolveExpenseTitle("", ExpenseCategory.DRINKS))
+    }
 }

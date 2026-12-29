@@ -668,10 +668,15 @@ fun TripDetailScreen(
                                     val token = savedExpenseHighlight
                                         ?.takeIf { it.expenseId == expense.id }
                                         ?.token
+                                    val activeSplitCount = expense.splitParticipantIds
+                                        .count { it in participantById }
+                                        .takeIf { it > 0 }
+                                        ?: state.participants.size.coerceAtLeast(1)
                                     ExpenseRowCard(
                                         expense = expense,
                                         currencyCode = trip.currencyCode,
                                         payerName = participantById[expense.paidByParticipantId]?.name ?: "—",
+                                        activeSplitCount = activeSplitCount,
                                         highlightToken = token,
                                         onHighlightFinished = onClearSavedHighlight,
                                         onClick = {
@@ -935,6 +940,7 @@ fun TripDetailScreen(
                     item {
                         ParticipantsSection(
                             participants = state.participants,
+                            sharedExpenses = state.expenses.filter { it.visibility == ExpenseVisibility.SHARED },
                             onAddParticipant = onAddParticipant,
                             onRemoveParticipant = onRemoveParticipant,
                             onSetCurrentUser = onSetCurrentUser
@@ -1036,6 +1042,7 @@ private fun ExpenseRowCard(
     expense: Expense,
     currencyCode: String,
     payerName: String,
+    activeSplitCount: Int,
     highlightToken: Long?,
     onHighlightFinished: (Long) -> Unit,
     onClick: () -> Unit
@@ -1211,11 +1218,11 @@ private fun ExpenseRowCard(
                 }
                 val detail = when {
                     isPaidByAll -> {
-                        val count = expense.splitParticipantIds.size.coerceAtLeast(2)
+                        val count = activeSplitCount.coerceAtLeast(2)
                         if (count == 2) "Ambos pagaram · Quitado" else "Todos pagaram ($count) · Quitado"
                     }
                     expense.visibility == ExpenseVisibility.SHARED -> {
-                        val count = expense.splitParticipantIds.size.coerceAtLeast(1)
+                        val count = activeSplitCount.coerceAtLeast(1)
                         "$payerName · $count ${if (count == 1) "pessoa" else "pessoas"}"
                     }
                     else -> "Só neste aparelho"
@@ -1246,11 +1253,13 @@ private fun ExpenseRowCard(
 @Composable
 private fun ParticipantsSection(
     participants: List<Participant>,
+    sharedExpenses: List<Expense>,
     onAddParticipant: (String) -> Unit,
     onRemoveParticipant: (String) -> Unit,
     onSetCurrentUser: (String) -> Unit
 ) {
     var newName by remember { mutableStateOf("") }
+    var blockedRemoveParticipant by remember { mutableStateOf<Pair<Participant, Int>?>(null) }
 
     fun submit() {
         val clean = newName.trim()
@@ -1311,6 +1320,9 @@ private fun ParticipantsSection(
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 participants.forEach { person ->
+                    val linkedExpenseCount = sharedExpenses.count { exp ->
+                        exp.paidByParticipantId == person.id || person.id in exp.splitParticipantIds
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1348,7 +1360,15 @@ private fun ParticipantsSection(
                                 }
                             }
                             if (participants.size > 1) {
-                                IconButton(onClick = { onRemoveParticipant(person.id) }) {
+                                IconButton(
+                                    onClick = {
+                                        if (linkedExpenseCount > 0) {
+                                            blockedRemoveParticipant = person to linkedExpenseCount
+                                        } else {
+                                            onRemoveParticipant(person.id)
+                                        }
+                                    }
+                                ) {
                                     Icon(
                                         Icons.Rounded.DeleteOutline,
                                         contentDescription = "Remover",
@@ -1362,5 +1382,24 @@ private fun ParticipantsSection(
                 }
             }
         }
+    }
+
+    blockedRemoveParticipant?.let { (person, count) ->
+        AlertDialog(
+            onDismissRequest = { blockedRemoveParticipant = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Participante com gastos") },
+            text = {
+                Text(
+                    "${person.name} está vinculado a $count ${if (count == 1) "gasto compartilhado" else "gastos compartilhados"}. " +
+                        "Edite ou exclua esses gastos antes de remover este participante para manter os cálculos e acertos corretos."
+                )
+            },
+            confirmButton = {
+                Button(onClick = { blockedRemoveParticipant = null }) {
+                    Text("Entendi")
+                }
+            }
+        )
     }
 }

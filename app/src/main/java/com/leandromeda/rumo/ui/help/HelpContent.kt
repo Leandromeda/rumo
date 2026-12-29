@@ -1,6 +1,7 @@
 package com.leandromeda.rumo.ui.help
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CalendarToday
@@ -8,7 +9,6 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -103,7 +103,7 @@ object HelpContent {
                 "Ambos / Todos pagaram (quitado): na opção \"Pago por\", você pode escolher \"Ambos pagaram (quitado)\" (ou \"Todos pagaram (quitado)\") para registrar um gasto dividido igualmente e já pago por cada pessoa — ele entra no total da viagem, na sua cota e nos gráficos, sem gerar saldo pendente nos acertos.",
                 "Permissão de edição: apenas quem registrou o gasto ou quem criou a viagem pode editar ou excluir um gasto compartilhado. Os demais colegas abrem o registro em modo somente leitura (podendo conferir itens, ampliar a foto e abrir a Nota SEFAZ).",
                 "Particular: serve para acompanhar seus gastos pessoais da viagem; fica salvo apenas no seu celular e nunca é enviado na sincronização.",
-                "A descrição é opcional — se ficar em branco, o app usa automaticamente o nome da categoria escolhida (Alimentação, Hospedagem, Transporte, Combustível, Passeios, Entretenimento, Mercado, Compras ou Outros).",
+                "A descrição é opcional — se ficar em branco, o app usa automaticamente o nome da categoria escolhida (Alimentação, Bebida, Hospedagem, Transporte, Combustível, Passeios, Entretenimento, Mercado, Compras ou Outros).",
                 "Alternar entre Compartilhado e Particular preserva todos os campos preenchidos, e o app pede confirmação antes de descartar alterações não salvas.",
                 "Ao salvar ou editar um gasto, uma borda luminosa animada destaca o registro recém-salvo na lista."
             )
@@ -213,7 +213,7 @@ object HelpContent {
             title = "4. Registrar gasto, QR Code e OCR",
             description = "Escolha Compartilhado (padrão) ou Particular. A descrição é opcional! Use \"Ler QR Code\" para importar itens e salvar a URL oficial da SEFAZ, ou tire foto (OCR offline) com ajuste automático de descontos (-).",
             actionHint = "Você pode excluir itens da lista da nota e o total recalcula na hora.",
-            icon = Icons.Rounded.ReceiptLong,
+            icon = Icons.AutoMirrored.Rounded.ReceiptLong,
             requiresTripNote = "Dentro de uma viagem, o botão \"+ Novo gasto\" abre este formulário."
         ),
         TutorialStep(

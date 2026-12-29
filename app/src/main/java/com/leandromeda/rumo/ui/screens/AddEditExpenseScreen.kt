@@ -418,10 +418,16 @@ fun AddEditExpenseScreen(
         setReceiptItems(updated)
         val newSum = updated.sumOf { it.amountCents }
         val current = parsedCents
-        if (current != null && current > item.amountCents) {
-            amountText = Formatters.centsToEditableString(current - item.amountCents)
-        } else if (newSum > 0L) {
-            amountText = Formatters.centsToEditableString(newSum)
+        when {
+            current != null && current > item.amountCents -> {
+                amountText = Formatters.centsToEditableString(current - item.amountCents)
+            }
+            newSum > 0L -> {
+                amountText = Formatters.centsToEditableString(newSum)
+            }
+            updated.isEmpty() && current == item.amountCents -> {
+                amountText = ""
+            }
         }
     }
 
@@ -1145,8 +1151,10 @@ fun AddEditExpenseScreen(
                             )
                             if (parsedCents != null && selectedSplitIds.isNotEmpty()) {
                                 val perPerson = parsedCents / selectedSplitIds.size
+                                val hasRemainder = parsedCents % selectedSplitIds.size != 0L
+                                val prefix = if (hasRemainder) "~" else ""
                                 Text(
-                                    text = "${Formatters.currency(perPerson, currencyCode)} / pessoa",
+                                    text = "$prefix${Formatters.currency(perPerson, currencyCode)} / pessoa",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
