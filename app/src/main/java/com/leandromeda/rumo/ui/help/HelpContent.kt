@@ -84,7 +84,7 @@ object HelpContent {
             icon = Icons.Rounded.Explore,
             bullets = listOf(
                 "No primeiro acesso você informa seu nome — ele aparece automaticamente como seu perfil nas novas viagens.",
-                "Crie quantas viagens quiser com nome, destino, moeda (BRL, USD, EUR etc.) e lista inicial de amigos.",
+                "Crie quantas viagens quiser com nome, destino, moeda (BRL, USD, EUR etc.) e lista inicial de amigos. Para destinos no Brasil, o card da viagem na tela inicial exibe automaticamente a bandeira do estado.",
                 "Período automático da viagem: o Rumo identifica de que dia a que dia foi a viagem com base no primeiro e no último dia de gasto registrado, exibindo o intervalo e a duração em dias no topo da viagem e na lista inicial.",
                 "Roteiro Ida e Volta (aba Rota): informe a partida, quantas paradas quiser (na ida e, se desejar, cidades diferentes na volta) e o destino com busca gratuita (Photon/OpenStreetMap), mapa vetorial 60 fps (MapLibre + OpenFreeMap com modo Claro Liberty 3D e Escuro), filtro visual Todos / Ida / Volta com rótulos claros nos pontos, distância/tempo (OSRM) e atalho gratuito para o Google Maps.",
                 "Editar detalhes da viagem: quem criou a viagem pode alterar o nome, o destino e a moeda a qualquer momento pelo ícone de lápis ou pelo menu \"Editar viagem\" no topo da viagem — as mudanças são sincronizadas com os colegas.",
@@ -180,7 +180,8 @@ object HelpContent {
                 "Você pode habilitá-la em Ajustes > Sincronizar fotos das notas fiscais (as fotos são compactadas em WebP e criptografadas ponta a ponta).",
                 "Em viagens compartilhadas, prevalece sempre a configuração escolhida por quem criou a viagem.",
                 "O link oficial da nota fiscal (QR Code SEFAZ) e a lista de itens são sempre sincronizados por serem leves e úteis para conferência do grupo.",
-                "Atualizações no próprio app: ao abrir o Rumo, o app verifica silenciosamente se há uma nova versão publicada no GitHub e permite baixar e instalar a atualização direto pelo aplicativo (você também pode verificar manualmente em Ajustes > Verificar atualizações)."
+                "Atualizações no próprio app: ao abrir o Rumo, o app verifica silenciosamente se há uma nova versão publicada no GitHub e permite baixar e instalar a atualização direto pelo aplicativo (você também pode verificar manualmente em Ajustes > Verificar atualizações).",
+                "Site oficial e código aberto: em Ajustes > Sobre o Rumo você acessa o site oficial do Rumo e o perfil do desenvolvedor @Leandromeda no GitHub."
             )
         )
     )

@@ -120,66 +120,66 @@ fun AnimeSplashScreen(
 
     LaunchedEffect(Unit) {
         coroutineScope {
-            // Slow cinematic camera settle
+            // Unhurried cinematic camera settle
             launch {
                 bgScale.animateTo(
                     targetValue = 1.0f,
-                    animationSpec = tween(durationMillis = 2600, easing = LinearOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 4000, easing = LinearOutSlowInEasing)
                 )
             }
             // Continuous wind particles & sun shimmer
             launch {
                 ambientClock.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 2650, easing = LinearEasing)
+                    animationSpec = tween(durationMillis = 4100, easing = LinearEasing)
                 )
             }
-            // Emblem spring entrance
+            // Emblem gentle spring entrance
             launch {
-                delay(120)
-                launch { emblemAlpha.animateTo(1f, tween(400)) }
+                delay(240)
+                launch { emblemAlpha.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
                 emblemScale.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessLow
+                        dampingRatio = 0.78f,
+                        stiffness = Spring.StiffnessVeryLow
                     )
                 )
             }
-            // Shooting star gliding diagonally across twilight sky
+            // Shooting star gliding slowly across twilight sky
             launch {
-                delay(280)
+                delay(550)
                 shootingStar.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 960, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 1550, easing = FastOutSlowInEasing)
                 )
             }
             // Large handwritten title fade-in below the logo
             launch {
-                delay(380)
+                delay(720)
                 launch {
                     titleAlpha.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing)
                     )
                 }
                 ruleProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 640, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 980, easing = FastOutSlowInEasing)
                 )
             }
             // Staggered handwritten subtitle fade-in
             launch {
-                delay(650)
+                delay(1220)
                 subtitleAlpha.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing)
                 )
             }
-            // Exit cross-fade into the app
+            // Smooth exit cross-fade into the app
             launch {
-                delay(2250)
-                screenAlpha.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
+                delay(3450)
+                screenAlpha.animateTo(0f, tween(550, easing = FastOutSlowInEasing))
                 onFinished()
             }
         }

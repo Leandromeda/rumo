@@ -331,31 +331,47 @@ private fun TripOverviewCard(
             lastMillis = overview.lastExpenseAt
         )
     }
+    val destinationState = remember(trip.destination, trip.name, trip.route.destination) {
+        com.leandromeda.rumo.domain.logic.BrazilianStateResolver.resolveForTrip(trip)
+    }
     MinimalCard(onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = trip.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val metaSubtitle = listOfNotNull(
-                    trip.destination.takeIf { it.isNotBlank() },
-                    dateRange?.label
-                ).joinToString(" · ")
-                if (metaSubtitle.isNotBlank()) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (destinationState != null) {
+                    com.leandromeda.rumo.ui.components.BrazilianStateFlag(
+                        state = destinationState,
+                        width = 36.dp,
+                        height = 25.dp
+                    )
+                    Spacer(modifier = Modifier.width(11.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = metaSubtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = trip.name,
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val metaSubtitle = listOfNotNull(
+                        trip.destination.takeIf { it.isNotBlank() },
+                        dateRange?.label
+                    ).joinToString(" · ")
+                    if (metaSubtitle.isNotBlank()) {
+                        Text(
+                            text = metaSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
