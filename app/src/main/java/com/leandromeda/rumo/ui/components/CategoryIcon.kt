@@ -4,7 +4,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.DirectionsCar
-import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Hotel
 import androidx.compose.material.icons.rounded.LocalBar
 import androidx.compose.material.icons.rounded.LocalGasStation
@@ -21,7 +20,6 @@ fun ExpenseCategory.icon(): ImageVector = when (this) {
     ExpenseCategory.LODGING -> Icons.Rounded.Hotel
     ExpenseCategory.TRANSPORT -> Icons.Rounded.DirectionsCar
     ExpenseCategory.FUEL -> Icons.Rounded.LocalGasStation
-    ExpenseCategory.ACTIVITIES -> Icons.Rounded.Explore
     ExpenseCategory.ENTERTAINMENT -> Icons.Rounded.Celebration
     ExpenseCategory.GROCERIES -> Icons.Rounded.ShoppingCart
     ExpenseCategory.SHOPPING -> Icons.Rounded.ShoppingBag
@@ -34,7 +32,6 @@ fun ExpenseCategory.tintColor(): Color = when (this) {
     ExpenseCategory.LODGING -> Color(0xFF3A5F7D)
     ExpenseCategory.TRANSPORT -> Color(0xFF2A7268)
     ExpenseCategory.FUEL -> Color(0xFF9C7228)
-    ExpenseCategory.ACTIVITIES -> Color(0xFF2D7A56)
     ExpenseCategory.ENTERTAINMENT -> Color(0xFFB5486A)
     ExpenseCategory.GROCERIES -> Color(0xFF5D703B)
     ExpenseCategory.SHOPPING -> Color(0xFF7B4E7D)

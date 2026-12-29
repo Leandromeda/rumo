@@ -13,15 +13,16 @@ enum class ExpenseCategory(val labelPt: String) {
     LODGING("Hospedagem"),
     TRANSPORT("Transporte"),
     FUEL("Combustível"),
-    ACTIVITIES("Passeios"),
     ENTERTAINMENT("Entretenimento"),
     GROCERIES("Mercado"),
     SHOPPING("Compras"),
     OTHER("Outros");
 
     companion object {
-        fun fromNameOrDefault(name: String): ExpenseCategory =
-            entries.firstOrNull { it.name == name } ?: OTHER
+        fun fromNameOrDefault(name: String): ExpenseCategory = when (name) {
+            "ACTIVITIES" -> ENTERTAINMENT
+            else -> entries.firstOrNull { it.name == name } ?: OTHER
+        }
     }
 }
 

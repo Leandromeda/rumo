@@ -235,9 +235,11 @@ class BalanceCalculatorTest {
     }
 
     @Test
-    fun drinksCategory_resolvesLabelAndFallbackCleanly() {
+    fun drinksCategory_resolvesLabelAndLegacyActivitiesMapsToEntertainment() {
         assertEquals("Bebida", ExpenseCategory.DRINKS.labelPt)
         assertEquals(ExpenseCategory.DRINKS, ExpenseCategory.fromNameOrDefault("DRINKS"))
         assertEquals("Bebida", com.leandromeda.rumo.ui.screens.resolveExpenseTitle("", ExpenseCategory.DRINKS))
+        assertTrue(ExpenseCategory.entries.none { it.name == "ACTIVITIES" })
+        assertEquals(ExpenseCategory.ENTERTAINMENT, ExpenseCategory.fromNameOrDefault("ACTIVITIES"))
     }
 }
