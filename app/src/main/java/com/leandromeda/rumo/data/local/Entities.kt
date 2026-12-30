@@ -76,6 +76,7 @@ data class ExpenseEntity(
     val receiptImagePath: String? = null,
     val receiptUrl: String? = null,
     val receiptItemsJson: String = "[]",
+    val fuelLogJson: String = "",
     val createdByDeviceId: String = "",
     val lastModifiedByDeviceId: String = ""
 )
@@ -105,4 +106,29 @@ data class ExpenseWithSplits(
         entityColumn = "expenseId"
     )
     val splits: List<ExpenseSplitEntity>
+)
+
+@Entity(
+    tableName = "settlements",
+    foreignKeys = [
+        ForeignKey(
+            entity = TripEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["tripId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("tripId")]
+)
+data class SettlementEntity(
+    @PrimaryKey val id: String,
+    val tripId: String,
+    val fromParticipantId: String,
+    val toParticipantId: String,
+    val amountCents: Long,
+    val note: String = "",
+    val createdByDeviceId: String = "",
+    val settledAt: Long,
+    val updatedAt: Long,
+    val deleted: Boolean = false
 )

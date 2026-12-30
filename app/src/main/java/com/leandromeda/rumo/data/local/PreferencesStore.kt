@@ -1,6 +1,7 @@
 package com.leandromeda.rumo.data.local
 
 import android.content.Context
+import com.leandromeda.rumo.domain.model.FuelType
 import com.leandromeda.rumo.domain.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,7 +15,11 @@ data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val relayServerUrl: String = DEFAULT_RELAY_URL,
     val autoInternetSync: Boolean = true,
-    val syncReceiptImages: Boolean = false
+    val syncReceiptImages: Boolean = false,
+    val lastFuelType: FuelType = FuelType.GASOLINE,
+    val lastFuelPriceText: String = "",
+    val lastVehicleAutonomyText: String = "",
+    val lastVehicleName: String = ""
 ) {
     companion object {
         const val DEFAULT_RELAY_URL = "https://ntfy.sh"
@@ -50,7 +55,11 @@ class PreferencesStore(context: Context) {
                 .trimEnd('/')
                 .ifBlank { AppPreferences.DEFAULT_RELAY_URL },
             autoInternetSync = prefs.getBoolean(KEY_AUTO_SYNC, true),
-            syncReceiptImages = prefs.getBoolean(KEY_SYNC_RECEIPT_IMAGES, false)
+            syncReceiptImages = prefs.getBoolean(KEY_SYNC_RECEIPT_IMAGES, false),
+            lastFuelType = FuelType.fromNameOrDefault(prefs.getString(KEY_LAST_FUEL_TYPE, FuelType.GASOLINE.name).orEmpty()),
+            lastFuelPriceText = prefs.getString(KEY_LAST_FUEL_PRICE, "").orEmpty(),
+            lastVehicleAutonomyText = prefs.getString(KEY_LAST_VEHICLE_AUTONOMY, "").orEmpty(),
+            lastVehicleName = prefs.getString(KEY_LAST_VEHICLE_NAME, "").orEmpty()
         )
     }
 
@@ -99,6 +108,29 @@ class PreferencesStore(context: Context) {
         _state.value = _state.value.copy(syncReceiptImages = enabled)
     }
 
+    fun saveFuelCalculatorDefaults(
+        fuelType: FuelType,
+        priceText: String,
+        autonomyText: String,
+        vehicleName: String
+    ) {
+        val cleanPrice = priceText.trim()
+        val cleanAutonomy = autonomyText.trim()
+        val cleanVehicle = vehicleName.trim()
+        prefs.edit()
+            .putString(KEY_LAST_FUEL_TYPE, fuelType.name)
+            .putString(KEY_LAST_FUEL_PRICE, cleanPrice)
+            .putString(KEY_LAST_VEHICLE_AUTONOMY, cleanAutonomy)
+            .putString(KEY_LAST_VEHICLE_NAME, cleanVehicle)
+            .apply()
+        _state.value = _state.value.copy(
+            lastFuelType = fuelType,
+            lastFuelPriceText = cleanPrice,
+            lastVehicleAutonomyText = cleanAutonomy,
+            lastVehicleName = cleanVehicle
+        )
+    }
+
     companion object {
         private const val KEY_DEVICE_ID = "local_device_id"
         private const val KEY_USER_NAME = "user_display_name"
@@ -107,5 +139,9 @@ class PreferencesStore(context: Context) {
         private const val KEY_RELAY_URL = "relay_server_url"
         private const val KEY_AUTO_SYNC = "auto_internet_sync"
         private const val KEY_SYNC_RECEIPT_IMAGES = "sync_receipt_images"
+        private const val KEY_LAST_FUEL_TYPE = "last_fuel_type"
+        private const val KEY_LAST_FUEL_PRICE = "last_fuel_price"
+        private const val KEY_LAST_VEHICLE_AUTONOMY = "last_vehicle_autonomy"
+        private const val KEY_LAST_VEHICLE_NAME = "last_vehicle_name"
     }
 }

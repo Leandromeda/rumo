@@ -104,6 +104,7 @@ object HelpContent {
                 "Permissão de edição: apenas quem registrou o gasto ou quem criou a viagem pode editar ou excluir um gasto compartilhado. Os demais colegas abrem o registro em modo somente leitura (podendo conferir itens, ampliar a foto e abrir a Nota SEFAZ).",
                 "Particular: serve para acompanhar seus gastos pessoais da viagem; fica salvo apenas no seu celular e nunca é enviado na sincronização.",
                 "A descrição é opcional — se ficar em branco, o app usa automaticamente o nome da categoria escolhida (Alimentação, Bebida, Hospedagem, Transporte, Combustível, Entretenimento, Mercado, Compras ou Outros).",
+                "Combustível por km rodado: na tela de gasto, abra \"Calcular por km rodado\" para lançar a distância percorrida (ou puxar a distância da rota da viagem com 1 toque), escolher o tipo de combustível (Gasolina, Gas. Aditivada, Etanol, Diesel ou GNV), informar o preço e a autonomia do carro — o Rumo calcula automaticamente o consumo e o valor exato, lembrando seu carro e preço para os próximos lançamentos.",
                 "Alternar entre Compartilhado e Particular preserva todos os campos preenchidos, e o app pede confirmação antes de descartar alterações não salvas.",
                 "Ao salvar ou editar um gasto, uma borda luminosa animada destaca o registro recém-salvo na lista."
             )
@@ -147,12 +148,15 @@ object HelpContent {
         ),
         HelpTopic(
             id = "settlements",
-            title = "Acertos Automáticos e Comparativos",
-            subtitle = "Quem deve para quem com barras visuais e o mínimo de transferências",
+            title = "Acertos Automáticos, PIX do Momento e Acerto Total",
+            subtitle = "Quem deve para quem, quitação parcial ou total e histórico sincronizado",
             icon = Icons.Rounded.AccountBalanceWallet,
             bullets = listOf(
                 "O cartão de resumo mostra o total compartilhado, seus gastos particulares, sua cota na viagem e seu saldo final (a receber ou a pagar).",
-                "A aba Acertos lista o balanço individual de cada amigo com barras comparativas entre quanto cada pessoa pagou e sua cota na viagem, além de calcular o menor número de transferências para quitar tudo.",
+                "A aba Acerto lista o balanço individual de cada amigo com barras comparativas entre quanto cada pessoa pagou e sua cota na viagem, além de calcular o menor número de transferências para quitar tudo.",
+                "Registrar acerto do momento (PIX): toque em \"Registrar PIX\" em qualquer transferência sugerida (ou em \"Registrar acerto do momento (avulso)\") para registrar um pagamento parcial ou completo que abate/zera a dívida naquele instante sem alterar o total de gastos da viagem.",
+                "Registrar acerto total: toque em \"Registrar acerto total\" para quitar todas as transferências pendentes de uma só vez e zerar a viagem — se novos gastos surgirem depois, apenas a diferença nova será cobrada.",
+                "Histórico de acertos: todos os pagamentos registrados ficam salvos, sincronizados com o grupo e podem ser desfeitos por quem os registrou ou pelo criador da viagem.",
                 "Você pode compartilhar o resumo da viagem por WhatsApp ou outro mensageiro pelo menu superior."
             )
         ),

@@ -5,6 +5,7 @@ import com.leandromeda.rumo.domain.model.ExpensePayer
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.Participant
 import com.leandromeda.rumo.domain.model.ParticipantBalance
+import com.leandromeda.rumo.domain.model.SettlementRecord
 import com.leandromeda.rumo.domain.model.SettlementTransfer
 import com.leandromeda.rumo.domain.model.TripFinancialSummary
 import kotlin.math.min
@@ -15,6 +16,8 @@ import kotlin.math.min
  * - Strictly separates SHARED expenses (group balances & settlements) from
  *   PRIVATE expenses (individual tracking only).
  * - Supports "paid by all equally (already settled)" expenses via [ExpensePayer.SPLIT_SETTLED_ALL].
+ * - Incorporates recorded settlement payments (e.g. partial PIX or full settlement) without
+ *   inflating total trip expenses or quotas.
  * - Simplifies group debts into the minimum set of transfers.
  */
 object BalanceCalculator {
@@ -40,10 +43,12 @@ object BalanceCalculator {
 
     fun computeTripSummary(
         participants: List<Participant>,
-        expenses: List<Expense>
+        expenses: List<Expense>,
+        recordedSettlements: List<SettlementRecord> = emptyList()
     ): TripFinancialSummary {
         val activeParticipants = participants.filterNot { it.deleted }
         val activeExpenses = expenses.filterNot { it.deleted }
+        val activeSettlements = recordedSettlements.filterNot { it.deleted }
 
         val sharedExpenses = activeExpenses.filter { it.visibility == ExpenseVisibility.SHARED }
         val privateExpenses = activeExpenses.filter { it.visibility == ExpenseVisibility.PRIVATE }
@@ -53,9 +58,13 @@ object BalanceCalculator {
 
         val paidByMap = mutableMapOf<String, Long>()
         val shareByMap = mutableMapOf<String, Long>()
+        val settledOutMap = mutableMapOf<String, Long>()
+        val settledInMap = mutableMapOf<String, Long>()
         activeParticipants.forEach {
             paidByMap[it.id] = 0L
             shareByMap[it.id] = 0L
+            settledOutMap[it.id] = 0L
+            settledInMap[it.id] = 0L
         }
 
         val activeIds = activeParticipants.map { it.id }.toSet()
@@ -87,11 +96,25 @@ object BalanceCalculator {
             }
         }
 
+        // Apply recorded settlements (e.g., partial PIX or full settlement) preserving zero-sum invariant
+        for (record in activeSettlements) {
+            if (record.amountCents <= 0L) continue
+            if (record.fromParticipantId == record.toParticipantId) continue
+            if (record.fromParticipantId !in activeIds || record.toParticipantId !in activeIds) continue
+
+            settledOutMap[record.fromParticipantId] =
+                (settledOutMap[record.fromParticipantId] ?: 0L) + record.amountCents
+            settledInMap[record.toParticipantId] =
+                (settledInMap[record.toParticipantId] ?: 0L) + record.amountCents
+        }
+
         val balances = activeParticipants.map { participant ->
             ParticipantBalance(
                 participant = participant,
                 paidCents = paidByMap[participant.id] ?: 0L,
-                shareCents = shareByMap[participant.id] ?: 0L
+                shareCents = shareByMap[participant.id] ?: 0L,
+                settledOutCents = settledOutMap[participant.id] ?: 0L,
+                settledInCents = settledInMap[participant.id] ?: 0L
             )
         }.sortedWith(
             compareByDescending<ParticipantBalance> { it.netCents }

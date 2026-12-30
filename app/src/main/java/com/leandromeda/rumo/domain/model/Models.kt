@@ -131,6 +131,32 @@ data class ReceiptItem(
     val discountCents: Long = 0L
 )
 
+@Serializable
+enum class FuelType(val labelPt: String, val unitLabel: String) {
+    GASOLINE("Gasolina", "L"),
+    GASOLINE_ADDITIVE("Gas. Aditivada", "L"),
+    ETHANOL("Etanol", "L"),
+    DIESEL("Diesel", "L"),
+    CNG("GNV", "m³");
+
+    companion object {
+        fun fromNameOrDefault(name: String): FuelType =
+            entries.firstOrNull { it.name == name } ?: GASOLINE
+    }
+}
+
+@Serializable
+data class FuelExpenseLog(
+    val distanceKm: Double,
+    val fuelType: FuelType = FuelType.GASOLINE,
+    val fuelPriceCentsPerUnit: Long,
+    val autonomyKmPerUnit: Double,
+    val vehicleName: String = ""
+) {
+    val estimatedUnits: Double
+        get() = if (autonomyKmPerUnit > 0.0) distanceKm / autonomyKmPerUnit else 0.0
+}
+
 /**
  * Special payer markers for shared expenses.
  * Using a dedicated sentinel in [Expense.paidByParticipantId] preserves 100% Room & Sync backward compatibility.
@@ -156,6 +182,7 @@ data class Expense(
     val receiptImagePath: String? = null,
     val receiptUrl: String? = null,
     val receiptItems: List<ReceiptItem> = emptyList(),
+    val fuelLog: FuelExpenseLog? = null,
     val createdByDeviceId: String = "",
     val lastModifiedByDeviceId: String = "",
     val spentAt: Long,
@@ -164,11 +191,28 @@ data class Expense(
 )
 
 /**
- * Authorization policy for trips and shared expenses:
+ * Recorded settlement payment (e.g., PIX or cash transfer) between two participants.
+ * Reduces/zeros debt balances without inflating trip expense totals or charts.
+ */
+data class SettlementRecord(
+    val id: String,
+    val tripId: String,
+    val fromParticipantId: String,
+    val toParticipantId: String,
+    val amountCents: Long,
+    val note: String = "",
+    val createdByDeviceId: String = "",
+    val settledAt: Long,
+    val updatedAt: Long,
+    val deleted: Boolean = false
+)
+
+/**
+ * Authorization policy for trips, shared expenses, and recorded settlements:
  * - Only the trip creator can edit trip details (name, destination, currency).
  * - PRIVATE expenses are strictly local and always editable on the local device.
- * - SHARED expenses can ONLY be edited or deleted by the expense author OR the trip creator.
- * - Legacy expenses created before v1.3.0 (blank `createdByDeviceId`) remain editable for backward compatibility.
+ * - SHARED expenses and settlements can ONLY be edited or deleted by the author OR the trip creator.
+ * - Legacy records created before v1.3.0 (blank `createdByDeviceId`) remain editable for backward compatibility.
  */
 object ExpensePermissions {
     fun canEditTripDetails(trip: Trip, localDeviceId: String): Boolean {
@@ -181,6 +225,12 @@ object ExpensePermissions {
         if (canEditTripDetails(trip, localDeviceId)) return true
         if (expense.createdByDeviceId.isBlank()) return true
         return expense.createdByDeviceId == localDeviceId
+    }
+
+    fun canDeleteSettlement(record: SettlementRecord, trip: Trip, localDeviceId: String): Boolean {
+        if (canEditTripDetails(trip, localDeviceId)) return true
+        if (record.createdByDeviceId.isBlank()) return true
+        return record.createdByDeviceId == localDeviceId
     }
 }
 
@@ -198,9 +248,11 @@ data class TripOverview(
 data class ParticipantBalance(
     val participant: Participant,
     val paidCents: Long,
-    val shareCents: Long
+    val shareCents: Long,
+    val settledOutCents: Long = 0L,
+    val settledInCents: Long = 0L
 ) {
-    val netCents: Long get() = paidCents - shareCents
+    val netCents: Long get() = (paidCents - shareCents) + settledOutCents - settledInCents
 }
 
 data class SettlementTransfer(

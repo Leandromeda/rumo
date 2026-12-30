@@ -6,12 +6,16 @@ import com.leandromeda.rumo.data.local.ExpenseWithSplits
 import com.leandromeda.rumo.data.local.ParticipantEntity
 import com.leandromeda.rumo.data.local.PreferencesStore
 import com.leandromeda.rumo.data.local.RumoDao
+import com.leandromeda.rumo.data.local.SettlementEntity
 import com.leandromeda.rumo.data.local.TripEntity
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
+import com.leandromeda.rumo.domain.model.FuelExpenseLog
 import com.leandromeda.rumo.domain.model.Participant
 import com.leandromeda.rumo.domain.model.ReceiptItem
+import com.leandromeda.rumo.domain.model.SettlementRecord
+import com.leandromeda.rumo.domain.model.SettlementTransfer
 import com.leandromeda.rumo.domain.model.SyncTransport
 import com.leandromeda.rumo.domain.model.Trip
 import com.leandromeda.rumo.domain.model.TripOverview
@@ -74,6 +78,11 @@ class TripRepository(
 
     fun observeExpenses(tripId: String): Flow<List<Expense>> =
         dao.observeExpensesWithSplits(tripId).map { list ->
+            list.map { it.toDomain() }.filterNot { it.deleted }
+        }
+
+    fun observeSettlements(tripId: String): Flow<List<SettlementRecord>> =
+        dao.observeSettlements(tripId).map { list ->
             list.map { it.toDomain() }.filterNot { it.deleted }
         }
 
@@ -246,7 +255,8 @@ class TripRepository(
         spentAt: Long,
         receiptImagePath: String? = null,
         receiptUrl: String? = null,
-        receiptItems: List<ReceiptItem> = emptyList()
+        receiptItems: List<ReceiptItem> = emptyList(),
+        fuelLog: FuelExpenseLog? = null
     ): Expense {
         val now = System.currentTimeMillis()
         val localDeviceId = preferencesStore.state.value.deviceId
@@ -293,6 +303,7 @@ class TripRepository(
             receiptImagePath = receiptImagePath,
             receiptUrl = cleanReceiptUrl,
             receiptItemsJson = encodeReceiptItems(receiptItems),
+            fuelLogJson = TripSyncEngine.encodeFuelLog(fuelLog),
             createdByDeviceId = authorDeviceId,
             lastModifiedByDeviceId = localDeviceId
         )
@@ -313,6 +324,7 @@ class TripRepository(
             receiptImagePath = receiptImagePath,
             receiptUrl = cleanReceiptUrl,
             receiptItems = receiptItems,
+            fuelLog = fuelLog,
             createdByDeviceId = authorDeviceId,
             lastModifiedByDeviceId = localDeviceId,
             spentAt = spentAt,
@@ -339,6 +351,86 @@ class TripRepository(
         if (existing.expense.visibility == ExpenseVisibility.SHARED.name) {
             touchTrip(tripId, now)
         }
+    }
+
+    suspend fun recordSettlement(
+        tripId: String,
+        fromParticipantId: String,
+        toParticipantId: String,
+        amountCents: Long,
+        note: String = "PIX"
+    ): SettlementRecord? {
+        if (amountCents <= 0L || fromParticipantId.isBlank() || toParticipantId.isBlank() ||
+            fromParticipantId == toParticipantId
+        ) {
+            return null
+        }
+        val now = System.currentTimeMillis()
+        val localDeviceId = preferencesStore.state.value.deviceId
+        val entity = SettlementEntity(
+            id = UUID.randomUUID().toString(),
+            tripId = tripId,
+            fromParticipantId = fromParticipantId,
+            toParticipantId = toParticipantId,
+            amountCents = amountCents,
+            note = note.trim().ifBlank { "PIX" },
+            createdByDeviceId = localDeviceId,
+            settledAt = now,
+            updatedAt = now,
+            deleted = false
+        )
+        dao.upsertSettlement(entity)
+        touchTrip(tripId, now)
+        return entity.toDomain()
+    }
+
+    suspend fun recordFullSettlement(
+        tripId: String,
+        transfers: List<SettlementTransfer>,
+        note: String = "Acerto total"
+    ): List<SettlementRecord> {
+        val valid = transfers.filter {
+            it.amountCents > 0L && it.from.id != it.to.id
+        }
+        if (valid.isEmpty()) return emptyList()
+        val now = System.currentTimeMillis()
+        val localDeviceId = preferencesStore.state.value.deviceId
+        val cleanNote = note.trim().ifBlank { "Acerto total" }
+        val entities = valid.mapIndexed { idx, transfer ->
+            SettlementEntity(
+                id = UUID.randomUUID().toString(),
+                tripId = tripId,
+                fromParticipantId = transfer.from.id,
+                toParticipantId = transfer.to.id,
+                amountCents = transfer.amountCents,
+                note = cleanNote,
+                createdByDeviceId = localDeviceId,
+                settledAt = now + idx,
+                updatedAt = now + idx,
+                deleted = false
+            )
+        }
+        dao.upsertSettlements(entities)
+        touchTrip(tripId, now + entities.size)
+        return entities.map { it.toDomain() }
+    }
+
+    suspend fun deleteSettlement(tripId: String, settlementId: String): Boolean {
+        val existing = dao.getSettlementsForTrip(tripId).firstOrNull { it.id == settlementId } ?: return false
+        val localDeviceId = preferencesStore.state.value.deviceId
+        val trip = dao.getTripById(tripId)?.toDomain()
+        if (trip != null && !com.leandromeda.rumo.domain.model.ExpensePermissions.canDeleteSettlement(
+                existing.toDomain(),
+                trip,
+                localDeviceId
+            )
+        ) {
+            return false
+        }
+        val now = System.currentTimeMillis()
+        dao.upsertSettlement(existing.copy(deleted = true, updatedAt = now))
+        touchTrip(tripId, now)
+        return true
     }
 
     /**
@@ -390,6 +482,7 @@ class TripRepository(
         var addedExp = 0
         var updatedExp = 0
         var addedPart = 0
+        var addedSettl = 0
         var metaUpdated = false
 
         for (payload in pulled) {
@@ -398,6 +491,7 @@ class TripRepository(
                 addedExp += stats.addedExpenses
                 updatedExp += stats.updatedExpenses
                 addedPart += stats.addedParticipants
+                addedSettl += stats.addedSettlements
                 metaUpdated = metaUpdated || stats.tripMetadataUpdated
             }
         }
@@ -416,7 +510,8 @@ class TripRepository(
                 addedExpenses = addedExp,
                 updatedExpenses = updatedExp,
                 addedParticipants = addedPart,
-                tripMetadataUpdated = metaUpdated
+                tripMetadataUpdated = metaUpdated,
+                addedSettlements = addedSettl
             )
         )
     }
@@ -472,12 +567,14 @@ class TripRepository(
             val trip = dao.getTripById(tripId)?.toDomain() ?: return@withContext null
             val participants = dao.getParticipantsForTrip(tripId).map { it.toDomain() }
             val expenses = dao.getExpensesWithSplitsForTrip(tripId).map { it.toDomain() }
+            val settlements = dao.getSettlementsForTrip(tripId).map { it.toDomain() }
             TripSyncEngine.buildOutgoingPayload(
                 trip = trip,
                 participants = participants,
                 expenses = expenses,
                 receiptPhotoEncoder = { path -> ReceiptOcrManager.encodeReceiptForSync(path) },
-                localDeviceId = preferencesStore.state.value.deviceId
+                localDeviceId = preferencesStore.state.value.deviceId,
+                settlements = settlements
             )
         }
 
@@ -492,6 +589,7 @@ class TripRepository(
 
         val localParticipants = dao.getParticipantsForTrip(targetTripId).map { it.toDomain() }
         val localExpenses = dao.getExpensesWithSplitsForTrip(targetTripId).map { it.toDomain() }
+        val localSettlements = dao.getSettlementsForTrip(targetTripId).map { it.toDomain() }
 
         val outcome = TripSyncEngine.merge(
             localTrip = localTrip,
@@ -502,7 +600,8 @@ class TripRepository(
             receiptPhotoSaver = { expenseId, base64 ->
                 ReceiptOcrManager.saveSyncedReceiptBase64(appContext, expenseId, base64)
             },
-            localDeviceId = preferencesStore.state.value.deviceId
+            localDeviceId = preferencesStore.state.value.deviceId,
+            localSettlements = localSettlements
         )
 
         val now = System.currentTimeMillis()
@@ -558,10 +657,30 @@ class TripRepository(
                     receiptImagePath = expense.receiptImagePath,
                     receiptUrl = expense.receiptUrl,
                     receiptItemsJson = encodeReceiptItems(expense.receiptItems),
+                    fuelLogJson = TripSyncEngine.encodeFuelLog(expense.fuelLog),
                     createdByDeviceId = expense.createdByDeviceId,
                     lastModifiedByDeviceId = expense.lastModifiedByDeviceId
                 ),
                 expense.splitParticipantIds
+            )
+        }
+
+        if (outcome.mergedSettlements.isNotEmpty()) {
+            dao.upsertSettlements(
+                outcome.mergedSettlements.map { s ->
+                    SettlementEntity(
+                        id = s.id,
+                        tripId = outcome.mergedTrip.id,
+                        fromParticipantId = s.fromParticipantId,
+                        toParticipantId = s.toParticipantId,
+                        amountCents = s.amountCents,
+                        note = s.note,
+                        createdByDeviceId = s.createdByDeviceId,
+                        settledAt = s.settledAt,
+                        updatedAt = s.updatedAt,
+                        deleted = s.deleted
+                    )
+                }
             )
         }
 
@@ -630,10 +749,24 @@ class TripRepository(
         receiptImagePath = expense.receiptImagePath,
         receiptUrl = expense.receiptUrl,
         receiptItems = decodeReceiptItems(expense.receiptItemsJson),
+        fuelLog = TripSyncEngine.decodeFuelLog(expense.fuelLogJson),
         createdByDeviceId = expense.createdByDeviceId,
         lastModifiedByDeviceId = expense.lastModifiedByDeviceId,
         spentAt = expense.spentAt,
         updatedAt = expense.updatedAt,
         deleted = expense.deleted
+    )
+
+    private fun SettlementEntity.toDomain() = SettlementRecord(
+        id = id,
+        tripId = tripId,
+        fromParticipantId = fromParticipantId,
+        toParticipantId = toParticipantId,
+        amountCents = amountCents,
+        note = note,
+        createdByDeviceId = createdByDeviceId,
+        settledAt = settledAt,
+        updatedAt = updatedAt,
+        deleted = deleted
     )
 }

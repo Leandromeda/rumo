@@ -3,8 +3,10 @@ package com.leandromeda.rumo.sync
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
+import com.leandromeda.rumo.domain.model.FuelExpenseLog
 import com.leandromeda.rumo.domain.model.Participant
 import com.leandromeda.rumo.domain.model.ReceiptItem
+import com.leandromeda.rumo.domain.model.SettlementRecord
 import com.leandromeda.rumo.domain.model.Trip
 import com.leandromeda.rumo.domain.model.TripRoute
 import kotlinx.serialization.encodeToString
@@ -14,6 +16,7 @@ data class MergeOutcome(
     val mergedTrip: Trip,
     val mergedParticipants: List<Participant>,
     val mergedSharedExpenses: List<Expense>,
+    val mergedSettlements: List<SettlementRecord> = emptyList(),
     val stats: MergeStats
 )
 
@@ -44,12 +47,23 @@ object TripSyncEngine {
             runCatching { json.decodeFromString<TripRoute>(rawJson) }.getOrDefault(TripRoute())
         }
 
+    fun encodeFuelLog(log: FuelExpenseLog?): String =
+        if (log == null) "" else json.encodeToString(log)
+
+    fun decodeFuelLog(rawJson: String): FuelExpenseLog? =
+        if (rawJson.isBlank()) {
+            null
+        } else {
+            runCatching { json.decodeFromString<FuelExpenseLog>(rawJson) }.getOrNull()
+        }
+
     fun buildOutgoingPayload(
         trip: Trip,
         participants: List<Participant>,
         expenses: List<Expense>,
         receiptPhotoEncoder: (String) -> String? = { null },
-        localDeviceId: String = ""
+        localDeviceId: String = "",
+        settlements: List<SettlementRecord> = emptyList()
     ): SyncTripPayload {
         val sharedOnly = expenses.filter { it.visibility == ExpenseVisibility.SHARED }
         val effectiveCreatorId = trip.creatorDeviceId.ifBlank {
@@ -103,11 +117,25 @@ object TripSyncEngine {
                     },
                     receiptUrl = e.receiptUrl,
                     receiptImageBase64 = encodedPhoto,
+                    fuelLogJson = encodeFuelLog(e.fuelLog),
                     createdByDeviceId = e.createdByDeviceId,
                     lastModifiedByDeviceId = e.lastModifiedByDeviceId,
                     spentAt = e.spentAt,
                     updatedAt = e.updatedAt,
                     deleted = e.deleted
+                )
+            },
+            settlements = settlements.map { s ->
+                SyncSettlementDto(
+                    id = s.id,
+                    fromParticipantId = s.fromParticipantId,
+                    toParticipantId = s.toParticipantId,
+                    amountCents = s.amountCents,
+                    note = s.note,
+                    createdByDeviceId = s.createdByDeviceId,
+                    settledAt = s.settledAt,
+                    updatedAt = s.updatedAt,
+                    deleted = s.deleted
                 )
             }
         )
@@ -125,7 +153,8 @@ object TripSyncEngine {
         incoming: SyncTripPayload,
         preferredUserName: String,
         receiptPhotoSaver: (expenseId: String, base64: String) -> String? = { _, _ -> null },
-        localDeviceId: String = ""
+        localDeviceId: String = "",
+        localSettlements: List<SettlementRecord> = emptyList()
     ): MergeOutcome {
         val photoPolicyUpdated = localTrip == null ||
             incoming.syncReceiptImagesUpdatedAt > localTrip.syncReceiptImagesUpdatedAt
@@ -322,18 +351,54 @@ object TripSyncEngine {
             }
         }
 
+        val mergedSettlementMap = localSettlements.associateBy { it.id }.toMutableMap()
+        var addedSettlements = 0
+
+        for (remote in incoming.settlements) {
+            val local = mergedSettlementMap[remote.id]
+            if (local == null) {
+                addedSettlements++
+                mergedSettlementMap[remote.id] = remote.toDomain(mergedTrip.id)
+            } else if (remote.updatedAt > local.updatedAt) {
+                val isAuthorized = when {
+                    local.createdByDeviceId.isBlank() || remote.createdByDeviceId.isBlank() -> true
+                    remote.createdByDeviceId == local.createdByDeviceId -> true
+                    effectiveCreatorDeviceId.isNotBlank() && remote.createdByDeviceId == effectiveCreatorDeviceId -> true
+                    else -> false
+                }
+                if (isAuthorized) {
+                    mergedSettlementMap[remote.id] = remote.toDomain(mergedTrip.id)
+                }
+            }
+        }
+
         return MergeOutcome(
             mergedTrip = mergedTrip,
             mergedParticipants = mergedParticipantsList,
             mergedSharedExpenses = mergedSharedMap.values.toList(),
+            mergedSettlements = mergedSettlementMap.values.toList(),
             stats = MergeStats(
                 addedExpenses = addedExpenses,
                 updatedExpenses = updatedExpenses,
                 addedParticipants = addedParticipants,
-                tripMetadataUpdated = tripMetadataUpdated
+                tripMetadataUpdated = tripMetadataUpdated,
+                addedSettlements = addedSettlements
             )
         )
     }
+
+    private fun SyncSettlementDto.toDomain(tripId: String): SettlementRecord = SettlementRecord(
+        id = id,
+        tripId = tripId,
+        fromParticipantId = fromParticipantId,
+        toParticipantId = toParticipantId,
+        amountCents = amountCents,
+        note = note,
+        createdByDeviceId = createdByDeviceId,
+        settledAt = settledAt,
+        updatedAt = updatedAt,
+        deleted = deleted
+    )
 
     private fun SyncExpenseDto.toDomain(
         tripId: String,
@@ -359,6 +424,7 @@ object TripSyncEngine {
                 discountCents = item.discountCents
             )
         },
+        fuelLog = decodeFuelLog(fuelLogJson),
         createdByDeviceId = preservedAuthorDeviceId,
         lastModifiedByDeviceId = lastModifiedByDeviceId,
         spentAt = spentAt,

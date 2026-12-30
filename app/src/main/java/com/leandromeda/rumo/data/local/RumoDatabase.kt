@@ -12,9 +12,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TripEntity::class,
         ParticipantEntity::class,
         ExpenseEntity::class,
-        ExpenseSplitEntity::class
+        ExpenseSplitEntity::class,
+        SettlementEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class RumoDatabase : RoomDatabase() {
@@ -66,6 +67,31 @@ abstract class RumoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE expenses ADD COLUMN fuelLogJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `settlements` (
+                        `id` TEXT NOT NULL,
+                        `tripId` TEXT NOT NULL,
+                        `fromParticipantId` TEXT NOT NULL,
+                        `toParticipantId` TEXT NOT NULL,
+                        `amountCents` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL DEFAULT '',
+                        `createdByDeviceId` TEXT NOT NULL DEFAULT '',
+                        `settledAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `deleted` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`tripId`) REFERENCES `trips`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_settlements_tripId` ON `settlements` (`tripId`)")
+            }
+        }
+
         fun getInstance(context: Context): RumoDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -79,7 +105,8 @@ abstract class RumoDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .build()
                     .also { INSTANCE = it }

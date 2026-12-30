@@ -206,12 +206,22 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                 TripDetailScreen(
                     state = detailState,
                     savedExpenseHighlight = activeHighlight,
+                    localDeviceId = preferences.deviceId,
                     canEditTrip = canEditTrip,
                     onEditTripDetails = { name, destination, currency ->
                         viewModel.updateTripDetails(tripId, name, destination, currency)
                     },
                     onSaveRoute = { route ->
                         viewModel.updateTripRoute(tripId, route)
+                    },
+                    onRecordSettlement = { fromId, toId, amountCents, note ->
+                        viewModel.recordSettlement(tripId, fromId, toId, amountCents, note)
+                    },
+                    onRecordFullSettlement = { transfers, note ->
+                        viewModel.recordFullSettlement(tripId, transfers, note)
+                    },
+                    onDeleteSettlement = { settlementId ->
+                        viewModel.deleteSettlement(tripId, settlementId)
                     },
                     onClearSavedHighlight = viewModel::clearSavedExpenseHighlight,
                     onBack = { navController.popBackStack() },
@@ -248,8 +258,14 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                     participants = detailState.participants,
                     editingExpenseId = null,
                     editingExpense = null,
+                    tripRoute = trip.route,
+                    defaultFuelType = preferences.lastFuelType,
+                    defaultFuelPriceText = preferences.lastFuelPriceText,
+                    defaultVehicleAutonomyText = preferences.lastVehicleAutonomyText,
+                    defaultVehicleName = preferences.lastVehicleName,
+                    onSaveFuelDefaults = viewModel::saveFuelCalculatorDefaults,
                     onBack = { navController.popBackStack() },
-                    onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt, receiptPath, receiptUrl, receiptItems ->
+                    onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt, receiptPath, receiptUrl, receiptItems, fuelLog ->
                         viewModel.saveExpense(
                             tripId = tripId,
                             expenseId = id,
@@ -263,7 +279,8 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                             spentAt = spentAt,
                             receiptImagePath = receiptPath,
                             receiptUrl = receiptUrl,
-                            receiptItems = receiptItems
+                            receiptItems = receiptItems,
+                            fuelLog = fuelLog
                         )
                         navController.popBackStack()
                     }
@@ -295,9 +312,15 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                     participants = detailState.participants,
                     editingExpenseId = expenseId,
                     editingExpense = editingExpense,
+                    tripRoute = trip.route,
+                    defaultFuelType = preferences.lastFuelType,
+                    defaultFuelPriceText = preferences.lastFuelPriceText,
+                    defaultVehicleAutonomyText = preferences.lastVehicleAutonomyText,
+                    defaultVehicleName = preferences.lastVehicleName,
+                    onSaveFuelDefaults = viewModel::saveFuelCalculatorDefaults,
                     canEdit = canEdit,
                     onBack = { navController.popBackStack() },
-                    onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt, receiptPath, receiptUrl, receiptItems ->
+                    onSave = { id, title, amount, cat, vis, payer, splits, notes, spentAt, receiptPath, receiptUrl, receiptItems, fuelLog ->
                         viewModel.saveExpense(
                             tripId = tripId,
                             expenseId = id,
@@ -311,7 +334,8 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                             spentAt = spentAt,
                             receiptImagePath = receiptPath,
                             receiptUrl = receiptUrl,
-                            receiptItems = receiptItems
+                            receiptItems = receiptItems,
+                            fuelLog = fuelLog
                         )
                         navController.popBackStack()
                     },

@@ -37,19 +37,24 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -102,12 +107,16 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.leandromeda.rumo.domain.logic.ExpenseDayGrouper
+import com.leandromeda.rumo.domain.logic.FuelCostCalculator
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpensePayer
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
+import com.leandromeda.rumo.domain.model.FuelExpenseLog
+import com.leandromeda.rumo.domain.model.FuelType
 import com.leandromeda.rumo.domain.model.Participant
 import com.leandromeda.rumo.domain.model.ReceiptItem
+import com.leandromeda.rumo.domain.model.TripRoute
 import com.leandromeda.rumo.receipt.NfceQrClient
 import com.leandromeda.rumo.receipt.ParsedReceipt
 import com.leandromeda.rumo.receipt.QrReceiptResult
@@ -131,9 +140,11 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /**
- * Full-screen expense entry / edit form with optional receipt attachment & offline OCR:
+ * Full-screen expense entry / edit form with optional receipt attachment, offline OCR,
+ * and mileage-based fuel cost calculator:
  * - Attach receipt from Camera or Gallery; offline ML Kit OCR extracts total + line items.
  * - Line items can be added or excluded individually with automatic total recalculation.
+ * - Optional "Calcular por km rodado" calculates exact fuel cost from km, fuel type, price, and car autonomy.
  * - Preserves every field across SHARED <-> PRIVATE switches and camera return via rememberSaveable.
  * - Optional description defaults to the selected category label when blank.
  */
@@ -144,6 +155,12 @@ fun AddEditExpenseScreen(
     participants: List<Participant>,
     editingExpenseId: String?,
     editingExpense: Expense?,
+    tripRoute: TripRoute? = null,
+    defaultFuelType: FuelType = FuelType.GASOLINE,
+    defaultFuelPriceText: String = "",
+    defaultVehicleAutonomyText: String = "",
+    defaultVehicleName: String = "",
+    onSaveFuelDefaults: (fuelType: FuelType, priceText: String, autonomyText: String, vehicleName: String) -> Unit = { _, _, _, _ -> },
     canEdit: Boolean = true,
     onBack: () -> Unit,
     onSave: (
@@ -158,7 +175,8 @@ fun AddEditExpenseScreen(
         spentAt: Long,
         receiptImagePath: String?,
         receiptUrl: String?,
-        receiptItems: List<ReceiptItem>
+        receiptItems: List<ReceiptItem>,
+        fuelLog: FuelExpenseLog?
     ) -> Unit,
     onDelete: ((Expense) -> Unit)? = null
 ) {
@@ -210,6 +228,26 @@ fun AddEditExpenseScreen(
     // Optional date: defaults silently to today (current time) — user never has to set it
     var spentAtMillis by rememberSaveable(editingExpenseId) {
         mutableStateOf<Long?>(null)
+    }
+
+    // Optional KM-driven fuel calculator state
+    var useKmCalculator by rememberSaveable(editingExpenseId) {
+        mutableStateOf(false)
+    }
+    var distanceKmText by rememberSaveable(editingExpenseId) {
+        mutableStateOf("")
+    }
+    var fuelTypeName by rememberSaveable(editingExpenseId) {
+        mutableStateOf(defaultFuelType.name)
+    }
+    var fuelPriceText by rememberSaveable(editingExpenseId) {
+        mutableStateOf(defaultFuelPriceText)
+    }
+    var vehicleAutonomyText by rememberSaveable(editingExpenseId) {
+        mutableStateOf(defaultVehicleAutonomyText)
+    }
+    var vehicleNameText by rememberSaveable(editingExpenseId) {
+        mutableStateOf(defaultVehicleName)
     }
 
     var isScanningReceipt by remember { mutableStateOf(false) }
@@ -357,6 +395,15 @@ fun AddEditExpenseScreen(
             receiptUrl = editingExpense.receiptUrl
             setReceiptItems(editingExpense.receiptItems)
             spentAtMillis = editingExpense.spentAt
+            val existingFuel = editingExpense.fuelLog
+            if (existingFuel != null) {
+                useKmCalculator = true
+                distanceKmText = FuelCostCalculator.formatDecimalPt(existingFuel.distanceKm, 1)
+                fuelTypeName = existingFuel.fuelType.name
+                fuelPriceText = Formatters.centsToEditableString(existingFuel.fuelPriceCentsPerUnit)
+                vehicleAutonomyText = FuelCostCalculator.formatDecimalPt(existingFuel.autonomyKmPerUnit, 1)
+                vehicleNameText = existingFuel.vehicleName
+            }
             hydratedForId = editingExpense.id
         }
     }
@@ -380,6 +427,26 @@ fun AddEditExpenseScreen(
     val visibility = runCatching { ExpenseVisibility.valueOf(visibilityName) }
         .getOrDefault(ExpenseVisibility.SHARED)
     val category = ExpenseCategory.fromNameOrDefault(categoryName)
+    val fuelType = FuelType.fromNameOrDefault(fuelTypeName)
+
+    val fuelCalc = remember(distanceKmText, vehicleAutonomyText, fuelPriceText) {
+        FuelCostCalculator.calculateFromInputs(
+            distanceRaw = distanceKmText,
+            autonomyRaw = vehicleAutonomyText,
+            priceRaw = fuelPriceText
+        )
+    }
+
+    fun applyKmCalculation(
+        dist: String = distanceKmText,
+        auto: String = vehicleAutonomyText,
+        price: String = fuelPriceText
+    ) {
+        val calc = FuelCostCalculator.calculateFromInputs(dist, auto, price)
+        if (calc != null) {
+            amountText = Formatters.centsToEditableString(calc.totalCostCents)
+        }
+    }
 
     val parsedCents = Formatters.parseAmountToCents(amountText)
     val itemsSumCents = remember(receiptItems) { receiptItems.sumOf { it.amountCents } }
@@ -387,9 +454,23 @@ fun AddEditExpenseScreen(
     val canSave = parsedCents != null && parsedCents > 0L &&
         (visibility == ExpenseVisibility.PRIVATE || (paidById.isNotBlank() && selectedSplitIds.isNotEmpty()))
 
+    val currentFuelLog: FuelExpenseLog? = if (useKmCalculator && fuelCalc != null) {
+        FuelExpenseLog(
+            distanceKm = fuelCalc.distanceKm.toDouble(),
+            fuelType = fuelType,
+            fuelPriceCentsPerUnit = fuelCalc.fuelPricePerUnit
+                .setScale(2, java.math.RoundingMode.HALF_UP)
+                .movePointRight(2)
+                .longValueExact(),
+            autonomyKmPerUnit = fuelCalc.autonomyKmPerUnit.toDouble(),
+            vehicleName = vehicleNameText.trim()
+        )
+    } else null
+
     val hasUnsavedChanges = if (editingExpense == null) {
         amountText.isNotBlank() || title.isNotBlank() || notes.isNotBlank() ||
-            receiptImagePath != null || receiptUrl != null || receiptItems.isNotEmpty() || spentAtMillis != null
+            receiptImagePath != null || receiptUrl != null || receiptItems.isNotEmpty() ||
+            spentAtMillis != null || distanceKmText.isNotBlank()
     } else {
         amountText != Formatters.centsToEditableString(editingExpense.amountCents) ||
             title != editingExpense.title ||
@@ -401,6 +482,7 @@ fun AddEditExpenseScreen(
             receiptImagePath != editingExpense.receiptImagePath ||
             receiptUrl != editingExpense.receiptUrl ||
             receiptItems != editingExpense.receiptItems ||
+            currentFuelLog != editingExpense.fuelLog ||
             (spentAtMillis != null && spentAtMillis != editingExpense.spentAt)
     }
 
@@ -491,6 +573,14 @@ fun AddEditExpenseScreen(
                                 } else {
                                     paidById.ifBlank { defaultSelf?.id.orEmpty() }
                                 }
+                                if (currentFuelLog != null) {
+                                    onSaveFuelDefaults(
+                                        fuelType,
+                                        fuelPriceText,
+                                        vehicleAutonomyText,
+                                        vehicleNameText
+                                    )
+                                }
                                 onSave(
                                     editingExpense?.id,
                                     resolvedTitle,
@@ -503,7 +593,8 @@ fun AddEditExpenseScreen(
                                     spentAtMillis ?: editingExpense?.spentAt ?: System.currentTimeMillis(),
                                     receiptImagePath,
                                     receiptUrl,
-                                    receiptItems
+                                    receiptItems,
+                                    currentFuelLog
                                 )
                             },
                             enabled = canSave,
@@ -627,7 +718,7 @@ fun AddEditExpenseScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Rounded.ReceiptLong,
+                                imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
@@ -782,7 +873,7 @@ fun AddEditExpenseScreen(
                                     )
                                 } else {
                                     Icon(
-                                        imageVector = Icons.Rounded.ReceiptLong,
+                                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -880,6 +971,286 @@ fun AddEditExpenseScreen(
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // Optional KM-based Fuel Cost Calculator Card
+            if (canEdit || editingExpense?.fuelLog != null) {
+                MinimalCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = canEdit) {
+                                val next = !useKmCalculator
+                                useKmCalculator = next
+                                if (next) {
+                                    categoryName = ExpenseCategory.FUEL.name
+                                    applyKmCalculation()
+                                }
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalGasStation,
+                                contentDescription = null,
+                                tint = ExpenseCategory.FUEL.tintColor(),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = if (canEdit) "Calcular por km rodado" else "Cálculo por km rodado",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (useKmCalculator) {
+                                        "Valor calculado por distância, combustível e autonomia"
+                                    } else {
+                                        "Informe km rodado, combustível, preço e autonomia do carro"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (canEdit) {
+                            Icon(
+                                imageVector = if (useKmCalculator) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (useKmCalculator) "Recolher" else "Expandir",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = useKmCalculator,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(top = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // Fuel type pills
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(
+                                    text = "Tipo de combustível",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FuelType.entries.forEach { ft ->
+                                        val selected = fuelType == ft
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                if (canEdit) {
+                                                    fuelTypeName = ft.name
+                                                    categoryName = ExpenseCategory.FUEL.name
+                                                    applyKmCalculation()
+                                                }
+                                            },
+                                            enabled = canEdit || selected,
+                                            label = {
+                                                Text(
+                                                    text = ft.labelPt,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 1-tap shortcut from Trip Route distance when available
+                            val routeTotalKm = tripRoute?.totalDistanceMeters?.let { it / 1000.0 }
+                            val routeOutboundKm = tripRoute?.outboundDistanceMeters?.let { it / 1000.0 }
+                            if (canEdit && (routeTotalKm != null || routeOutboundKm != null)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (routeTotalKm != null) {
+                                        val kmStr = FuelCostCalculator.formatDecimalPt(routeTotalKm, 1)
+                                        FilterChip(
+                                            selected = distanceKmText == kmStr,
+                                            onClick = {
+                                                distanceKmText = kmStr
+                                                categoryName = ExpenseCategory.FUEL.name
+                                                applyKmCalculation(dist = kmStr)
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Route,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = if (tripRoute.isRoundTrip) "Rota ida e volta ($kmStr km)" else "Rota ($kmStr km)",
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        )
+                                    }
+                                    if (tripRoute.isRoundTrip && routeOutboundKm != null) {
+                                        val outStr = FuelCostCalculator.formatDecimalPt(routeOutboundKm, 1)
+                                        FilterChip(
+                                            selected = distanceKmText == outStr,
+                                            onClick = {
+                                                distanceKmText = outStr
+                                                categoryName = ExpenseCategory.FUEL.name
+                                                applyKmCalculation(dist = outStr)
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = "Só ida ($outStr km)",
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = distanceKmText,
+                                onValueChange = { input ->
+                                    if (canEdit && input.all { it.isDigit() || it == ',' || it == '.' }) {
+                                        distanceKmText = input
+                                        categoryName = ExpenseCategory.FUEL.name
+                                        applyKmCalculation(dist = input)
+                                    }
+                                },
+                                readOnly = !canEdit,
+                                label = { Text("Distância percorrida (km)") },
+                                placeholder = { Text("Ex.: 250") },
+                                suffix = { Text("km") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = ImeAction.Next
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = fuelPriceText,
+                                    onValueChange = { input ->
+                                        if (canEdit && input.all { it.isDigit() || it == ',' || it == '.' }) {
+                                            fuelPriceText = input
+                                            categoryName = ExpenseCategory.FUEL.name
+                                            applyKmCalculation(price = input)
+                                        }
+                                    },
+                                    readOnly = !canEdit,
+                                    label = { Text("Preço/${fuelType.unitLabel}", maxLines = 1) },
+                                    placeholder = { Text("6,19") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Decimal,
+                                        imeAction = ImeAction.Next
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = vehicleAutonomyText,
+                                    onValueChange = { input ->
+                                        if (canEdit && input.all { it.isDigit() || it == ',' || it == '.' }) {
+                                            vehicleAutonomyText = input
+                                            categoryName = ExpenseCategory.FUEL.name
+                                            applyKmCalculation(auto = input)
+                                        }
+                                    },
+                                    readOnly = !canEdit,
+                                    label = { Text("Autonomia", maxLines = 1) },
+                                    placeholder = { Text("12,5") },
+                                    suffix = { Text("km/${fuelType.unitLabel}", style = MaterialTheme.typography.labelSmall) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Decimal,
+                                        imeAction = ImeAction.Next
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = vehicleNameText,
+                                onValueChange = { if (canEdit) vehicleNameText = it },
+                                readOnly = !canEdit,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DirectionsCar,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                label = { Text("Carro usado (opcional)") },
+                                placeholder = { Text("Ex.: Onix 1.0, HB20...") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Words,
+                                    imeAction = ImeAction.Next
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if (fuelCalc != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${FuelCostCalculator.formatUnitsPt(fuelCalc.unitsNeeded, fuelType)} de ${fuelType.labelPt}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            text = "${Formatters.currency(fuelCalc.costPerKmCents, currencyCode)} / km",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        )
+                                    }
+                                    Text(
+                                        text = Formatters.currency(fuelCalc.totalCostCents, currencyCode),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             // Itemized Receipt Breakdown (shown when items exist or receipt attached while editing)
             AnimatedVisibility(

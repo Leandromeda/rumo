@@ -12,7 +12,11 @@ import com.leandromeda.rumo.domain.logic.BalanceCalculator
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
+import com.leandromeda.rumo.domain.model.FuelExpenseLog
+import com.leandromeda.rumo.domain.model.FuelType
 import com.leandromeda.rumo.domain.model.Participant
+import com.leandromeda.rumo.domain.model.SettlementRecord
+import com.leandromeda.rumo.domain.model.SettlementTransfer
 import com.leandromeda.rumo.domain.model.SyncStatus
 import com.leandromeda.rumo.domain.model.SyncTransport
 import com.leandromeda.rumo.domain.model.ThemeMode
@@ -39,6 +43,7 @@ data class TripDetailState(
     val trip: Trip? = null,
     val participants: List<Participant> = emptyList(),
     val expenses: List<Expense> = emptyList(),
+    val recordedSettlements: List<SettlementRecord> = emptyList(),
     val summary: TripFinancialSummary = TripFinancialSummary(
         sharedTotalCents = 0L,
         privateTotalCents = 0L,
@@ -104,13 +109,15 @@ class RumoViewModel(
         return combine(
             repository.observeTrip(tripId),
             repository.observeParticipants(tripId),
-            repository.observeExpenses(tripId)
-        ) { trip, participants, expenses ->
+            repository.observeExpenses(tripId),
+            repository.observeSettlements(tripId)
+        ) { trip, participants, expenses, settlements ->
             TripDetailState(
                 trip = trip,
                 participants = participants,
                 expenses = expenses,
-                summary = BalanceCalculator.computeTripSummary(participants, expenses)
+                recordedSettlements = settlements,
+                summary = BalanceCalculator.computeTripSummary(participants, expenses, settlements)
             )
         }
     }
@@ -206,7 +213,8 @@ class RumoViewModel(
         spentAt: Long,
         receiptImagePath: String? = null,
         receiptUrl: String? = null,
-        receiptItems: List<com.leandromeda.rumo.domain.model.ReceiptItem> = emptyList()
+        receiptItems: List<com.leandromeda.rumo.domain.model.ReceiptItem> = emptyList(),
+        fuelLog: FuelExpenseLog? = null
     ) {
         viewModelScope.launch {
             val saved = repository.saveExpense(
@@ -222,7 +230,8 @@ class RumoViewModel(
                 spentAt = spentAt,
                 receiptImagePath = receiptImagePath,
                 receiptUrl = receiptUrl,
-                receiptItems = receiptItems
+                receiptItems = receiptItems,
+                fuelLog = fuelLog
             )
             _savedExpenseHighlight.value = SavedExpenseHighlight(
                 tripId = tripId,
@@ -234,6 +243,58 @@ class RumoViewModel(
                 launch { repository.syncTripOverInternet(tripId) }
             }
         }
+    }
+
+    fun recordSettlement(
+        tripId: String,
+        fromParticipantId: String,
+        toParticipantId: String,
+        amountCents: Long,
+        note: String = "PIX"
+    ) {
+        viewModelScope.launch {
+            val created = repository.recordSettlement(
+                tripId = tripId,
+                fromParticipantId = fromParticipantId,
+                toParticipantId = toParticipantId,
+                amountCents = amountCents,
+                note = note
+            )
+            if (created != null && preferences.value.autoInternetSync) {
+                launch { repository.syncTripOverInternet(tripId) }
+            }
+        }
+    }
+
+    fun recordFullSettlement(
+        tripId: String,
+        transfers: List<SettlementTransfer>,
+        note: String = "Acerto total"
+    ) {
+        viewModelScope.launch {
+            val created = repository.recordFullSettlement(tripId, transfers, note)
+            if (created.isNotEmpty() && preferences.value.autoInternetSync) {
+                launch { repository.syncTripOverInternet(tripId) }
+            }
+        }
+    }
+
+    fun deleteSettlement(tripId: String, settlementId: String) {
+        viewModelScope.launch {
+            val deleted = repository.deleteSettlement(tripId, settlementId)
+            if (deleted && preferences.value.autoInternetSync) {
+                launch { repository.syncTripOverInternet(tripId) }
+            }
+        }
+    }
+
+    fun saveFuelCalculatorDefaults(
+        fuelType: FuelType,
+        priceText: String,
+        autonomyText: String,
+        vehicleName: String
+    ) {
+        preferencesStore.saveFuelCalculatorDefaults(fuelType, priceText, autonomyText, vehicleName)
     }
 
     fun clearSavedExpenseHighlight(token: Long) {

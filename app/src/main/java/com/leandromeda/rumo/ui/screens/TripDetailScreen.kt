@@ -38,9 +38,12 @@ import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PersonAdd
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
@@ -87,17 +90,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.leandromeda.rumo.R
 import com.leandromeda.rumo.domain.logic.ExpenseDayGrouper
+import com.leandromeda.rumo.domain.logic.FuelCostCalculator
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpensePayer
+import com.leandromeda.rumo.domain.model.ExpensePermissions
 import com.leandromeda.rumo.domain.model.ExpenseVisibility
 import com.leandromeda.rumo.domain.model.Participant
+import com.leandromeda.rumo.domain.model.SettlementRecord
+import com.leandromeda.rumo.domain.model.SettlementTransfer
 import com.leandromeda.rumo.domain.model.TripRoute
 import com.leandromeda.rumo.route.TripRouteClient
+import com.leandromeda.rumo.ui.components.ConfirmFullSettlementDialog
 import com.leandromeda.rumo.ui.components.Formatters
 import com.leandromeda.rumo.ui.components.MinimalCard
 import com.leandromeda.rumo.ui.components.ParticipantAvatar
 import com.leandromeda.rumo.ui.components.ParticipantPaidVsShareBar
+import com.leandromeda.rumo.ui.components.RecordSettlementDialog
 import com.leandromeda.rumo.ui.components.TripRouteSection
 import com.leandromeda.rumo.ui.components.TripVisualInsightsCard
 import com.leandromeda.rumo.ui.components.VisibilityBadge
@@ -149,6 +158,10 @@ fun TripDetailScreen(
     onAddParticipant: (String) -> Unit,
     onRemoveParticipant: (String) -> Unit,
     onSetCurrentUser: (String) -> Unit,
+    localDeviceId: String = "",
+    onRecordSettlement: (fromId: String, toId: String, amountCents: Long, note: String) -> Unit = { _, _, _, _ -> },
+    onRecordFullSettlement: (transfers: List<SettlementTransfer>, note: String) -> Unit = { _, _ -> },
+    onDeleteSettlement: (settlementId: String) -> Unit = {},
     canEditTrip: Boolean = false,
     onEditTripDetails: (name: String, destination: String, currency: String) -> Unit = { _, _, _ -> },
     onSaveRoute: (TripRoute) -> Unit = {},
@@ -171,6 +184,10 @@ fun TripDetailScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showEditTripDialog by remember { mutableStateOf(false) }
     var showDeleteTripDialog by remember { mutableStateOf(false) }
+    var pendingSettlementPreset by remember { mutableStateOf<SettlementTransfer?>(null) }
+    var showCustomSettlementDialog by remember { mutableStateOf(false) }
+    var showFullSettlementDialog by remember { mutableStateOf(false) }
+    var settlementToDelete by remember { mutableStateOf<SettlementRecord?>(null) }
 
     val participantById = remember(state.participants) {
         state.participants.associateBy { it.id }
@@ -793,22 +810,82 @@ fun TripDetailScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = "Transferência sugerida",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Text(
-                                                    text = Formatters.currency(transfer.amountCents, trip.currencyCode),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
+                                                Column {
+                                                    Text(
+                                                        text = "Transferência sugerida",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    Text(
+                                                        text = Formatters.currency(transfer.amountCents, trip.currencyCode),
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { pendingSettlementPreset = transfer },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Payments,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = "Registrar PIX",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
                                             }
                                         }
                                     }
+
+                                    Button(
+                                        onClick = { showFullSettlementDialog = true },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DoneAll,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Registrar acerto total",
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (state.participants.size >= 2) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = { showCustomSettlementDialog = true },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Payments,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Registrar acerto do momento (avulso)",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -885,7 +962,7 @@ fun TripDetailScreen(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Pagou",
+                                                    text = "Pagou em gastos",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -917,6 +994,102 @@ fun TripDetailScreen(
                                                 )
                                             }
                                         }
+                                        if (bal.settledOutCents > 0L || bal.settledInCents > 0L) {
+                                            val parts = buildList {
+                                                if (bal.settledOutCents > 0L) {
+                                                    add("Enviou ${Formatters.currency(bal.settledOutCents, trip.currencyCode)} em acertos")
+                                                }
+                                                if (bal.settledInCents > 0L) {
+                                                    add("Recebeu ${Formatters.currency(bal.settledInCents, trip.currencyCode)} em acertos")
+                                                }
+                                            }
+                                            Text(
+                                                text = parts.joinToString(" · "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.recordedSettlements.isNotEmpty()) {
+                        item {
+                            MinimalCard {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.History,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Text(
+                                        text = "Histórico de acertos (${state.recordedSettlements.size})",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    state.recordedSettlements.forEach { record ->
+                                        val fromName = participantById[record.fromParticipantId]?.name ?: "Participante"
+                                        val toName = participantById[record.toParticipantId]?.name ?: "Participante"
+                                        val canUndo = ExpensePermissions.canDeleteSettlement(record, trip, localDeviceId)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                                .padding(start = 12.dp, end = if (canUndo) 4.dp else 12.dp, top = 10.dp, bottom = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "$fromName → $toName",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                val meta = listOfNotNull(
+                                                    record.note.takeIf { it.isNotBlank() },
+                                                    Formatters.dateTime(record.settledAt)
+                                                ).joinToString(" · ")
+                                                Text(
+                                                    text = meta,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = Formatters.currency(record.amountCents, trip.currencyCode),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = positiveColor,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            if (canUndo) {
+                                                IconButton(
+                                                    onClick = { settlementToDelete = record },
+                                                    modifier = Modifier.size(34.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DeleteOutline,
+                                                        contentDescription = "Desfazer acerto",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -941,6 +1114,7 @@ fun TripDetailScreen(
                         ParticipantsSection(
                             participants = state.participants,
                             sharedExpenses = state.expenses.filter { it.visibility == ExpenseVisibility.SHARED },
+                            recordedSettlements = state.recordedSettlements,
                             onAddParticipant = onAddParticipant,
                             onRemoveParticipant = onRemoveParticipant,
                             onSetCurrentUser = onSetCurrentUser
@@ -984,6 +1158,77 @@ fun TripDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteTripDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    pendingSettlementPreset?.let { preset ->
+        RecordSettlementDialog(
+            currencyCode = trip.currencyCode,
+            participants = state.participants,
+            initialFromId = preset.from.id,
+            initialToId = preset.to.id,
+            initialAmountCents = preset.amountCents,
+            onDismiss = { pendingSettlementPreset = null },
+            onConfirm = { fromId, toId, cents, note ->
+                pendingSettlementPreset = null
+                onRecordSettlement(fromId, toId, cents, note)
+            }
+        )
+    }
+
+    if (showCustomSettlementDialog) {
+        RecordSettlementDialog(
+            currencyCode = trip.currencyCode,
+            participants = state.participants,
+            onDismiss = { showCustomSettlementDialog = false },
+            onConfirm = { fromId, toId, cents, note ->
+                showCustomSettlementDialog = false
+                onRecordSettlement(fromId, toId, cents, note)
+            }
+        )
+    }
+
+    if (showFullSettlementDialog && state.summary.settlements.isNotEmpty()) {
+        ConfirmFullSettlementDialog(
+            currencyCode = trip.currencyCode,
+            transfers = state.summary.settlements,
+            onDismiss = { showFullSettlementDialog = false },
+            onConfirm = { note ->
+                val transfersToSettle = state.summary.settlements
+                showFullSettlementDialog = false
+                onRecordFullSettlement(transfersToSettle, note)
+            }
+        )
+    }
+
+    settlementToDelete?.let { record ->
+        val fromName = participantById[record.fromParticipantId]?.name ?: "Participante"
+        val toName = participantById[record.toParticipantId]?.name ?: "Participante"
+        AlertDialog(
+            onDismissRequest = { settlementToDelete = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Desfazer acerto?") },
+            text = {
+                Text(
+                    "Deseja remover o acerto de ${Formatters.currency(record.amountCents, trip.currencyCode)} ($fromName → $toName)? O saldo voltará a ser recalculado automaticamente."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val id = record.id
+                        settlementToDelete = null
+                        onDeleteSettlement(id)
+                    }
+                ) {
+                    Text("Remover")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { settlementToDelete = null }) {
                     Text("Cancelar")
                 }
             }
@@ -1121,8 +1366,9 @@ private fun ExpenseRowCard(
         }
 
         val receiptUrl = expense.receiptUrl
+        val fuelLog = expense.fuelLog
         val hasReceiptMeta = !expense.receiptImagePath.isNullOrBlank() || expense.receiptItems.isNotEmpty()
-        if (hasReceiptMeta || !receiptUrl.isNullOrBlank()) {
+        if (hasReceiptMeta || !receiptUrl.isNullOrBlank() || fuelLog != null) {
             Spacer(modifier = Modifier.height(8.dp))
             val uriHandler = LocalUriHandler.current
             @OptIn(ExperimentalLayoutApi::class)
@@ -1130,6 +1376,30 @@ private fun ExpenseRowCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (fuelLog != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalGasStation,
+                            contentDescription = null,
+                            tint = ExpenseCategory.FUEL.tintColor(),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = FuelCostCalculator.formatCompactBadge(fuelLog),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 if (hasReceiptMeta) {
                     val receiptSummary = buildList {
                         if (!expense.receiptImagePath.isNullOrBlank()) add("Nota anexada")
@@ -1146,7 +1416,7 @@ private fun ExpenseRowCard(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ReceiptLong,
+                            imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(13.dp)
@@ -1254,6 +1524,7 @@ private fun ExpenseRowCard(
 private fun ParticipantsSection(
     participants: List<Participant>,
     sharedExpenses: List<Expense>,
+    recordedSettlements: List<SettlementRecord>,
     onAddParticipant: (String) -> Unit,
     onRemoveParticipant: (String) -> Unit,
     onSetCurrentUser: (String) -> Unit
@@ -1320,8 +1591,10 @@ private fun ParticipantsSection(
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 participants.forEach { person ->
-                    val linkedExpenseCount = sharedExpenses.count { exp ->
+                    val linkedCount = sharedExpenses.count { exp ->
                         exp.paidByParticipantId == person.id || person.id in exp.splitParticipantIds
+                    } + recordedSettlements.count { rec ->
+                        rec.fromParticipantId == person.id || rec.toParticipantId == person.id
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1362,8 +1635,8 @@ private fun ParticipantsSection(
                             if (participants.size > 1) {
                                 IconButton(
                                     onClick = {
-                                        if (linkedExpenseCount > 0) {
-                                            blockedRemoveParticipant = person to linkedExpenseCount
+                                        if (linkedCount > 0) {
+                                            blockedRemoveParticipant = person to linkedCount
                                         } else {
                                             onRemoveParticipant(person.id)
                                         }
@@ -1388,11 +1661,11 @@ private fun ParticipantsSection(
         AlertDialog(
             onDismissRequest = { blockedRemoveParticipant = null },
             shape = RoundedCornerShape(24.dp),
-            title = { Text("Participante com gastos") },
+            title = { Text("Participante com registros") },
             text = {
                 Text(
-                    "${person.name} está vinculado a $count ${if (count == 1) "gasto compartilhado" else "gastos compartilhados"}. " +
-                        "Edite ou exclua esses gastos antes de remover este participante para manter os cálculos e acertos corretos."
+                    "${person.name} está vinculado a $count ${if (count == 1) "registro compartilhado" else "registros compartilhados"} (gastos ou acertos). " +
+                        "Edite ou exclua esses registros antes de remover este participante para manter os cálculos corretos."
                 )
             },
             confirmButton = {

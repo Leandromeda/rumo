@@ -242,4 +242,101 @@ class BalanceCalculatorTest {
         assertTrue(ExpenseCategory.entries.none { it.name == "ACTIVITIES" })
         assertEquals(ExpenseCategory.ENTERTAINMENT, ExpenseCategory.fromNameOrDefault("ACTIVITIES"))
     }
+
+    @Test
+    fun recordedSettlements_reduceAndZeroBalances_withoutInflatingTripTotals() {
+        val eu = person("p1", "Leandro", self = true)
+        val ana = person("p2", "Ana")
+        val pedro = person("p3", "Pedro")
+
+        val dinner = Expense(
+            id = "e1",
+            tripId = "t1",
+            title = "Jantar",
+            amountCents = 30_000L, // R$ 300,00 -> R$ 100,00 cada
+            category = ExpenseCategory.FOOD,
+            visibility = ExpenseVisibility.SHARED,
+            paidByParticipantId = eu.id,
+            splitParticipantIds = listOf(eu.id, ana.id, pedro.id),
+            spentAt = 10L,
+            updatedAt = 10L
+        )
+
+        // Ana sends a partial PIX of R$ 60,00 to Leandro
+        val partialPix = com.leandromeda.rumo.domain.model.SettlementRecord(
+            id = "s1",
+            tripId = "t1",
+            fromParticipantId = ana.id,
+            toParticipantId = eu.id,
+            amountCents = 6_000L,
+            note = "PIX parcial",
+            settledAt = 20L,
+            updatedAt = 20L
+        )
+
+        val partialSummary = BalanceCalculator.computeTripSummary(
+            participants = listOf(eu, ana, pedro),
+            expenses = listOf(dinner),
+            recordedSettlements = listOf(partialPix)
+        )
+
+        // Trip spending total and personal quota MUST stay unchanged!
+        assertEquals(30_000L, partialSummary.sharedTotalCents)
+        assertEquals(10_000L, partialSummary.mySharedQuotaCents)
+        assertEquals(10_000L, partialSummary.myTotalTripCostCents)
+        // Leandro now receives R$ 140,00 (R$ 100 from Pedro + R$ 40 remaining from Ana)
+        assertEquals(14_000L, partialSummary.myNetBalanceCents)
+        assertEquals(0L, partialSummary.participantBalances.sumOf { it.netCents })
+        assertEquals(2, partialSummary.settlements.size)
+        assertTrue(partialSummary.settlements.any { it.from.id == ana.id && it.to.id == eu.id && it.amountCents == 4_000L })
+        assertTrue(partialSummary.settlements.any { it.from.id == pedro.id && it.to.id == eu.id && it.amountCents == 10_000L })
+
+        // Full settlement: record remaining transfers -> everyone reaches 0
+        val remainingSettlements = partialSummary.settlements.mapIndexed { idx, t ->
+            com.leandromeda.rumo.domain.model.SettlementRecord(
+                id = "full_$idx",
+                tripId = "t1",
+                fromParticipantId = t.from.id,
+                toParticipantId = t.to.id,
+                amountCents = t.amountCents,
+                note = "Acerto total",
+                settledAt = 30L + idx,
+                updatedAt = 30L + idx
+            )
+        }
+
+        val settledSummary = BalanceCalculator.computeTripSummary(
+            participants = listOf(eu, ana, pedro),
+            expenses = listOf(dinner),
+            recordedSettlements = listOf(partialPix) + remainingSettlements
+        )
+
+        assertEquals(30_000L, settledSummary.sharedTotalCents)
+        assertEquals(0L, settledSummary.myNetBalanceCents)
+        assertTrue(settledSummary.settlements.isEmpty())
+        assertTrue(settledSummary.participantBalances.all { it.netCents == 0L })
+
+        // A new expense added AFTER full settlement starts cleanly from zero
+        val newDrinks = Expense(
+            id = "e2",
+            tripId = "t1",
+            title = "Bebidas",
+            amountCents = 9_000L, // R$ 90,00 -> R$ 30,00 cada, paid by Ana
+            category = ExpenseCategory.DRINKS,
+            visibility = ExpenseVisibility.SHARED,
+            paidByParticipantId = ana.id,
+            splitParticipantIds = listOf(eu.id, ana.id, pedro.id),
+            spentAt = 40L,
+            updatedAt = 40L
+        )
+        val afterNewExpense = BalanceCalculator.computeTripSummary(
+            participants = listOf(eu, ana, pedro),
+            expenses = listOf(dinner, newDrinks),
+            recordedSettlements = listOf(partialPix) + remainingSettlements
+        )
+        assertEquals(39_000L, afterNewExpense.sharedTotalCents)
+        assertEquals(-3_000L, afterNewExpense.myNetBalanceCents) // Leandro only owes R$ 30,00 to Ana
+        assertEquals(2, afterNewExpense.settlements.size)
+        assertTrue(afterNewExpense.settlements.all { it.to.id == ana.id && it.amountCents == 3_000L })
+    }
 }

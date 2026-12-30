@@ -119,4 +119,17 @@ interface RumoDao {
             )
         }
     }
+
+    // Recorded Settlements
+    @Query("SELECT * FROM settlements WHERE tripId = :tripId ORDER BY settledAt DESC, updatedAt DESC")
+    fun observeSettlements(tripId: String): Flow<List<SettlementEntity>>
+
+    @Query("SELECT * FROM settlements WHERE tripId = :tripId")
+    suspend fun getSettlementsForTrip(tripId: String): List<SettlementEntity>
+
+    @Upsert
+    suspend fun upsertSettlement(settlement: SettlementEntity)
+
+    @Upsert
+    suspend fun upsertSettlements(settlements: List<SettlementEntity>)
 }
