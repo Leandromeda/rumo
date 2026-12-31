@@ -847,44 +847,44 @@ fun TripDetailScreen(
                                         }
                                     }
 
-                                    Button(
-                                        onClick = { showFullSettlementDialog = true },
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DoneAll,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Registrar acerto total",
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
+                                    if (state.summary.settlements.size >= 2) {
+                                        Button(
+                                            onClick = { showFullSettlementDialog = true },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DoneAll,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Acerto total (${state.summary.settlements.size} transferências)",
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
                             }
 
                             if (state.participants.size >= 2) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedButton(
+                                Spacer(modifier = Modifier.height(6.dp))
+                                TextButton(
                                     onClick = { showCustomSettlementDialog = true },
-                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Payments,
                                         contentDescription = null,
-                                        modifier = Modifier.size(17.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Registrar acerto do momento (avulso)",
+                                        text = "Registrar acerto avulso",
                                         maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = false
                                     )
                                 }
                             }

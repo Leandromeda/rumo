@@ -14,6 +14,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -732,12 +733,14 @@ fun AddEditExpenseScreen(
                                 )
                                 Text(
                                     text = if (canEdit) {
-                                        "QR Code (salva link da nota para o grupo) ou foto com OCR offline"
+                                        "QR Code (link SEFAZ) ou foto com OCR offline"
                                     } else {
-                                        "Consulte o link oficial da SEFAZ ou amplie a foto anexada"
+                                        "Link oficial da SEFAZ ou foto anexada"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1008,12 +1011,14 @@ fun AddEditExpenseScreen(
                                 )
                                 Text(
                                     text = if (useKmCalculator) {
-                                        "Valor calculado por distância, combustível e autonomia"
+                                        "Calculado por km, combustível e autonomia"
                                     } else {
-                                        "Informe km rodado, combustível, preço e autonomia do carro"
+                                        "Distância, combustível, preço e autonomia"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1035,90 +1040,140 @@ fun AddEditExpenseScreen(
                             modifier = Modifier.padding(top = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            // Fuel type pills
+                            // Fuel type compact single-line pills
                             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(
                                     text = "Tipo de combustível",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     FuelType.entries.forEach { ft ->
                                         val selected = fuelType == ft
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = {
-                                                if (canEdit) {
-                                                    fuelTypeName = ft.name
-                                                    categoryName = ExpenseCategory.FUEL.name
-                                                    applyKmCalculation()
+                                        val enabled = canEdit || selected
+                                        val tint = ExpenseCategory.FUEL.tintColor()
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) tint.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(
+                                                width = if (selected) 1.25.dp else 1.dp,
+                                                color = if (selected) tint else MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.7f else 0.35f)
+                                            ),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable(enabled = enabled) {
+                                                    if (canEdit) {
+                                                        fuelTypeName = ft.name
+                                                        categoryName = ExpenseCategory.FUEL.name
+                                                        applyKmCalculation()
+                                                    }
                                                 }
-                                            },
-                                            enabled = canEdit || selected,
-                                            label = {
-                                                Text(
-                                                    text = ft.labelPt,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            }
-                                        )
+                                        ) {
+                                            Text(
+                                                text = ft.shortLabelPt,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = when {
+                                                    selected -> MaterialTheme.colorScheme.onSurface
+                                                    enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                },
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
 
-                            // 1-tap shortcut from Trip Route distance when available
+                            // 1-tap shortcut from Trip Route distance on a single line
                             val routeTotalKm = tripRoute?.totalDistanceMeters?.let { it / 1000.0 }
                             val routeOutboundKm = tripRoute?.outboundDistanceMeters?.let { it / 1000.0 }
                             if (canEdit && (routeTotalKm != null || routeOutboundKm != null)) {
-                                FlowRow(
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     if (routeTotalKm != null) {
                                         val kmStr = FuelCostCalculator.formatDecimalPt(routeTotalKm, 1)
-                                        FilterChip(
-                                            selected = distanceKmText == kmStr,
-                                            onClick = {
-                                                distanceKmText = kmStr
-                                                categoryName = ExpenseCategory.FUEL.name
-                                                applyKmCalculation(dist = kmStr)
-                                            },
-                                            leadingIcon = {
+                                        val isPicked = distanceKmText == kmStr
+                                        val primary = MaterialTheme.colorScheme.primary
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isPicked) primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(
+                                                width = if (isPicked) 1.25.dp else 1.dp,
+                                                color = if (isPicked) primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+                                            ),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    distanceKmText = kmStr
+                                                    categoryName = ExpenseCategory.FUEL.name
+                                                    applyKmCalculation(dist = kmStr)
+                                                }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Route,
                                                     contentDescription = null,
-                                                    modifier = Modifier.size(14.dp)
+                                                    tint = primary,
+                                                    modifier = Modifier.size(13.dp)
                                                 )
-                                            },
-                                            label = {
                                                 Text(
-                                                    text = if (tripRoute.isRoundTrip) "Rota ida e volta ($kmStr km)" else "Rota ($kmStr km)",
-                                                    style = MaterialTheme.typography.labelSmall
+                                                    text = if (tripRoute.isRoundTrip) "Ida e volta · $kmStr km" else "Rota · $kmStr km",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
-                                        )
+                                        }
                                     }
                                     if (tripRoute.isRoundTrip && routeOutboundKm != null) {
                                         val outStr = FuelCostCalculator.formatDecimalPt(routeOutboundKm, 1)
-                                        FilterChip(
-                                            selected = distanceKmText == outStr,
-                                            onClick = {
-                                                distanceKmText = outStr
-                                                categoryName = ExpenseCategory.FUEL.name
-                                                applyKmCalculation(dist = outStr)
-                                            },
-                                            label = {
-                                                Text(
-                                                    text = "Só ida ($outStr km)",
-                                                    style = MaterialTheme.typography.labelSmall
-                                                )
-                                            }
-                                        )
+                                        val isPicked = distanceKmText == outStr
+                                        val primary = MaterialTheme.colorScheme.primary
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isPicked) primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(
+                                                width = if (isPicked) 1.25.dp else 1.dp,
+                                                color = if (isPicked) primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+                                            ),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    distanceKmText = outStr
+                                                    categoryName = ExpenseCategory.FUEL.name
+                                                    applyKmCalculation(dist = outStr)
+                                                }
+                                        ) {
+                                            Text(
+                                                text = "Só ida · $outStr km",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

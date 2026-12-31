@@ -154,8 +154,8 @@ object HelpContent {
             bullets = listOf(
                 "O cartão de resumo mostra o total compartilhado, seus gastos particulares, sua cota na viagem e seu saldo final (a receber ou a pagar).",
                 "A aba Acerto lista o balanço individual de cada amigo com barras comparativas entre quanto cada pessoa pagou e sua cota na viagem, além de calcular o menor número de transferências para quitar tudo.",
-                "Registrar acerto do momento (PIX): toque em \"Registrar PIX\" em qualquer transferência sugerida (ou em \"Registrar acerto do momento (avulso)\") para registrar um pagamento parcial ou completo que abate/zera a dívida naquele instante sem alterar o total de gastos da viagem.",
-                "Registrar acerto total: toque em \"Registrar acerto total\" para quitar todas as transferências pendentes de uma só vez e zerar a viagem — se novos gastos surgirem depois, apenas a diferença nova será cobrada.",
+                "Registrar acerto do momento (PIX): toque em \"Registrar PIX\" na transferência sugerida (ou em \"Registrar acerto avulso\") para registrar um pagamento parcial ou completo que abate/zera a dívida naquele instante sem alterar o total de gastos da viagem.",
+                "Acerto total (várias transferências): quando houver 2 ou mais transferências pendentes no grupo, o botão \"Acerto total\" permite quitar todas de uma só vez e zerar a viagem — se novos gastos surgirem depois, apenas a diferença nova será cobrada.",
                 "Histórico de acertos: todos os pagamentos registrados ficam salvos, sincronizados com o grupo e podem ser desfeitos por quem os registrou ou pelo criador da viagem.",
                 "Você pode compartilhar o resumo da viagem por WhatsApp ou outro mensageiro pelo menu superior."
             )

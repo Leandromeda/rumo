@@ -132,9 +132,13 @@ data class ReceiptItem(
 )
 
 @Serializable
-enum class FuelType(val labelPt: String, val unitLabel: String) {
+enum class FuelType(
+    val labelPt: String,
+    val unitLabel: String,
+    val shortLabelPt: String = labelPt
+) {
     GASOLINE("Gasolina", "L"),
-    GASOLINE_ADDITIVE("Gas. Aditivada", "L"),
+    GASOLINE_ADDITIVE("Gas. Aditivada", "L", "Aditivada"),
     ETHANOL("Etanol", "L"),
     DIESEL("Diesel", "L"),
     CNG("GNV", "m³");
