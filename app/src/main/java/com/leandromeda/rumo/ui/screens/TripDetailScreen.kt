@@ -43,12 +43,14 @@ import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,6 +66,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -74,6 +77,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import com.leandromeda.rumo.R
 import com.leandromeda.rumo.domain.logic.ExpenseDayGrouper
 import com.leandromeda.rumo.domain.logic.FuelCostCalculator
+import com.leandromeda.rumo.domain.logic.TripReportBuilder
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
 import com.leandromeda.rumo.domain.model.ExpensePayer
@@ -100,7 +105,9 @@ import com.leandromeda.rumo.domain.model.Participant
 import com.leandromeda.rumo.domain.model.SettlementRecord
 import com.leandromeda.rumo.domain.model.SettlementTransfer
 import com.leandromeda.rumo.domain.model.TripRoute
+import com.leandromeda.rumo.pdf.TripPdfGenerator
 import com.leandromeda.rumo.route.TripRouteClient
+import kotlinx.coroutines.launch
 import com.leandromeda.rumo.ui.components.ConfirmFullSettlementDialog
 import com.leandromeda.rumo.ui.components.Formatters
 import com.leandromeda.rumo.ui.components.MinimalCard
@@ -173,6 +180,7 @@ fun TripDetailScreen(
     val positiveColor = if (darkTheme) PositiveDark else PositiveLight
     val negativeColor = if (darkTheme) NegativeDark else NegativeLight
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
 
     var selectedTab by remember { mutableIntStateOf(forcedTab ?: 0) }
     LaunchedEffect(forcedTab) {
@@ -184,6 +192,10 @@ fun TripDetailScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showEditTripDialog by remember { mutableStateOf(false) }
     var showDeleteTripDialog by remember { mutableStateOf(false) }
+    var showExportPdfDialog by remember { mutableStateOf(false) }
+    var includePrivateInPdf by remember { mutableStateOf(false) }
+    var isExportingPdf by remember { mutableStateOf(false) }
+    var pdfExportError by remember { mutableStateOf<String?>(null) }
     var pendingSettlementPreset by remember { mutableStateOf<SettlementTransfer?>(null) }
     var showCustomSettlementDialog by remember { mutableStateOf(false) }
     var showFullSettlementDialog by remember { mutableStateOf(false) }
@@ -349,7 +361,16 @@ fun TripDetailScreen(
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text("Compartilhar resumo") },
+                                text = { Text("Compartilhar relatório (PDF)") },
+                                leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    pdfExportError = null
+                                    showExportPdfDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Compartilhar resumo (texto)") },
                                 leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                                 onClick = {
                                     showMenu = false
@@ -717,16 +738,50 @@ fun TripDetailScreen(
                             ) {
                                 Text(
                                     text = "Quem paga quem",
-                                    style = MaterialTheme.typography.titleMedium
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                TextButton(onClick = ::shareSummaryText) {
-                                    Icon(
-                                        Icons.Rounded.Share,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Enviar resumo")
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            pdfExportError = null
+                                            showExportPdfDialog = true
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.PictureAsPdf,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "PDF",
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = ::shareSummaryText,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Resumo",
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                             }
 
@@ -1229,6 +1284,141 @@ fun TripDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { settlementToDelete = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (showExportPdfDialog) {
+        val privateExpensesCount = remember(state.expenses) {
+            state.expenses.count { it.visibility == ExpenseVisibility.PRIVATE }
+        }
+        AlertDialog(
+            onDismissRequest = {
+                if (!isExportingPdf) {
+                    showExportPdfDialog = false
+                }
+            },
+            shape = RoundedCornerShape(24.dp),
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.PictureAsPdf,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Relatório completo em PDF") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Gera um documento A4 offline com resumo financeiro, gráficos por categoria e por dia, roteiro, saldos, acertos e extrato completo com itens, combustível e links SEFAZ.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (privateExpensesCount > 0) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                .clickable(enabled = !isExportingPdf) {
+                                    includePrivateInPdf = !includePrivateInPdf
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Incluir gastos particulares ($privateExpensesCount)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Desativado por padrão para enviar ao grupo sem expor gastos pessoais.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = includePrivateInPdf,
+                                onCheckedChange = { includePrivateInPdf = it },
+                                enabled = !isExportingPdf
+                            )
+                        }
+                    }
+                    if (!pdfExportError.isNullOrBlank()) {
+                        Text(
+                            text = pdfExportError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isExportingPdf,
+                    onClick = {
+                        coroutineScope.launch {
+                            isExportingPdf = true
+                            pdfExportError = null
+                            val report = TripReportBuilder.build(
+                                trip = trip,
+                                participants = state.participants,
+                                expenses = state.expenses,
+                                recordedSettlements = state.recordedSettlements,
+                                includePrivate = includePrivateInPdf
+                            )
+                            val genResult = TripPdfGenerator.generatePdf(context, report)
+                            isExportingPdf = false
+                            genResult.fold(
+                                onSuccess = { pdfFile ->
+                                    val shareResult = TripPdfGenerator.sharePdf(
+                                        context = context,
+                                        pdfFile = pdfFile,
+                                        tripName = trip.name
+                                    )
+                                    if (shareResult.isSuccess) {
+                                        showExportPdfDialog = false
+                                    } else {
+                                        pdfExportError = shareResult.exceptionOrNull()?.message
+                                            ?: "Não foi possível abrir o menu de compartilhamento."
+                                    }
+                                },
+                                onFailure = { err ->
+                                    pdfExportError = err.message ?: "Não foi possível gerar o PDF."
+                                }
+                            )
+                        }
+                    }
+                ) {
+                    if (isExportingPdf) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Gerando...")
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Gerar e compartilhar")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isExportingPdf,
+                    onClick = { showExportPdfDialog = false }
+                ) {
                     Text("Cancelar")
                 }
             }

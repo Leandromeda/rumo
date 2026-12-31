@@ -157,7 +157,8 @@ object HelpContent {
                 "Registrar acerto do momento (PIX): toque em \"Registrar PIX\" na transferência sugerida (ou em \"Registrar acerto avulso\") para registrar um pagamento parcial ou completo que abate/zera a dívida naquele instante sem alterar o total de gastos da viagem.",
                 "Acerto total (várias transferências): quando houver 2 ou mais transferências pendentes no grupo, o botão \"Acerto total\" permite quitar todas de uma só vez e zerar a viagem — se novos gastos surgirem depois, apenas a diferença nova será cobrada.",
                 "Histórico de acertos: todos os pagamentos registrados ficam salvos, sincronizados com o grupo e podem ser desfeitos por quem os registrou ou pelo criador da viagem.",
-                "Você pode compartilhar o resumo da viagem por WhatsApp ou outro mensageiro pelo menu superior."
+                "Relatório completo em PDF: pelo menu superior (⋮) ou pelo botão \"PDF\" na aba Acerto, gere um documento A4 offline com resumo financeiro, gráficos por categoria e por dia, roteiro, saldos, acertos e extrato detalhado (com itens, combustível e links SEFAZ) pronto para compartilhar no WhatsApp, e-mail ou Drive. Gastos particulares ficam ocultos por padrão e só entram no PDF se você ativar a opção.",
+                "Você também pode compartilhar um resumo rápido em texto pelo menu superior ou pelo botão \"Resumo\" na aba Acerto."
             )
         ),
         HelpTopic(
