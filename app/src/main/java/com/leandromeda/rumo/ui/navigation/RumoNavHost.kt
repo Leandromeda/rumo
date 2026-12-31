@@ -389,6 +389,7 @@ fun RumoNavHost(viewModel: RumoViewModel) {
                     onOpenHelp = { navController.navigate(Routes.HELP) },
                     onStartTutorial = ::startInteractiveTutorial,
                     onSaveDisplayName = viewModel::setUserDisplayName,
+                    onSavePixKey = viewModel::setUserPixKey,
                     onSelectTheme = viewModel::setThemeMode,
                     onSaveRelayUrl = viewModel::setRelayServerUrl,
                     onToggleAutoSync = viewModel::setAutoInternetSync,

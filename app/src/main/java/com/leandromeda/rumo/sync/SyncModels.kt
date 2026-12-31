@@ -33,7 +33,8 @@ data class SyncParticipantDto(
     val name: String,
     val colorIndex: Int,
     val updatedAt: Long,
-    val deleted: Boolean = false
+    val deleted: Boolean = false,
+    val pixKey: String = ""
 )
 
 @Serializable

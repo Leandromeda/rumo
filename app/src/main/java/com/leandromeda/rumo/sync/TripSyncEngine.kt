@@ -90,7 +90,8 @@ object TripSyncEngine {
                     name = p.name,
                     colorIndex = p.colorIndex,
                     updatedAt = p.updatedAt,
-                    deleted = p.deleted
+                    deleted = p.deleted,
+                    pixKey = p.pixKey
                 )
             },
             sharedExpenses = sharedOnly.map { e ->
@@ -154,7 +155,8 @@ object TripSyncEngine {
         preferredUserName: String,
         receiptPhotoSaver: (expenseId: String, base64: String) -> String? = { _, _ -> null },
         localDeviceId: String = "",
-        localSettlements: List<SettlementRecord> = emptyList()
+        localSettlements: List<SettlementRecord> = emptyList(),
+        preferredUserPixKey: String = ""
     ): MergeOutcome {
         val photoPolicyUpdated = localTrip == null ||
             incoming.syncReceiptImagesUpdatedAt > localTrip.syncReceiptImagesUpdatedAt
@@ -257,14 +259,16 @@ object TripSyncEngine {
                     colorIndex = remote.colorIndex,
                     isCurrentUser = false,
                     updatedAt = remote.updatedAt,
-                    deleted = remote.deleted
+                    deleted = remote.deleted,
+                    pixKey = remote.pixKey
                 )
             } else if (remote.updatedAt > existing.updatedAt) {
                 mergedParticipantMap[remote.id] = existing.copy(
                     name = remote.name,
                     colorIndex = remote.colorIndex,
                     updatedAt = remote.updatedAt,
-                    deleted = remote.deleted
+                    deleted = remote.deleted,
+                    pixKey = remote.pixKey
                 )
             }
         }
@@ -282,6 +286,20 @@ object TripSyncEngine {
                 if (idx >= 0) {
                     mergedParticipantsList[idx] = mergedParticipantsList[idx].copy(isCurrentUser = true)
                 }
+            }
+        }
+
+        // If this device has a preferred PIX key configured and its own participant doesn't have one yet,
+        // automatically attach it so friends receive it on the next outgoing sync push.
+        val cleanSelfPix = preferredUserPixKey.trim()
+        if (cleanSelfPix.isNotBlank()) {
+            val selfIdx = mergedParticipantsList.indexOfFirst { it.isCurrentUser && !it.deleted }
+            if (selfIdx >= 0 && mergedParticipantsList[selfIdx].pixKey.isBlank()) {
+                val self = mergedParticipantsList[selfIdx]
+                mergedParticipantsList[selfIdx] = self.copy(
+                    pixKey = cleanSelfPix,
+                    updatedAt = maxOf(self.updatedAt + 1L, System.currentTimeMillis())
+                )
             }
         }
 

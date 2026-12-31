@@ -155,6 +155,9 @@ class RumoViewModel(
                         "Viagem \"${trip.name}\" sincronizada!",
                         System.currentTimeMillis()
                     )
+                    if (preferences.value.autoInternetSync && preferences.value.userPixKey.isNotBlank()) {
+                        launch { repository.syncTripOverInternet(trip.id) }
+                    }
                 },
                 onFailure = { err ->
                     _syncStatus.value = SyncStatus.Error(
@@ -334,6 +337,9 @@ class RumoViewModel(
     fun setCurrentUser(tripId: String, participantId: String) {
         viewModelScope.launch {
             repository.setCurrentUser(tripId, participantId)
+            if (preferences.value.autoInternetSync && preferences.value.userPixKey.isNotBlank()) {
+                launch { repository.syncTripOverInternet(tripId) }
+            }
         }
     }
 
@@ -454,6 +460,20 @@ class RumoViewModel(
             repository.renameDefaultSelfParticipants(name)
         }
     }
+
+    fun setUserPixKey(pixKey: String) {
+        val clean = pixKey.trim()
+        preferencesStore.setUserPixKey(clean)
+        viewModelScope.launch {
+            val tripIds = repository.updateCurrentUserPixKey(clean)
+            if (preferences.value.autoInternetSync) {
+                tripIds.forEach { tripId ->
+                    launch { repository.syncTripOverInternet(tripId) }
+                }
+            }
+        }
+    }
+
     fun setThemeMode(mode: ThemeMode) = preferencesStore.setThemeMode(mode)
     fun setRelayServerUrl(url: String) = preferencesStore.setRelayServerUrl(url)
     fun setAutoInternetSync(enabled: Boolean) = preferencesStore.setAutoInternetSync(enabled)

@@ -46,7 +46,8 @@ data class ParticipantEntity(
     val colorIndex: Int,
     val isCurrentUser: Boolean,
     val updatedAt: Long,
-    val deleted: Boolean = false
+    val deleted: Boolean = false,
+    val pixKey: String = ""
 )
 
 @Entity(

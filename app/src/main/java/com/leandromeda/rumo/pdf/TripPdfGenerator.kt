@@ -617,9 +617,11 @@ object TripPdfGenerator {
             }
 
             transfers.forEach { t ->
-                ensureSpace(30f)
+                val hasPix = t.to.pixKey.isNotBlank()
+                val boxH = if (hasPix) 40f else 26f
+                ensureSpace(boxH + 6f)
                 val c = canvas!!
-                val rect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 26f)
+                val rect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + boxH)
                 fillPaint.color = COLOR_SURFACE
                 c.drawRoundRect(rect, 8f, 8f, fillPaint)
                 strokePaint.color = COLOR_BORDER
@@ -638,7 +640,17 @@ object TripPdfGenerator {
                     y + 16.5f,
                     textPaint(10f, COLOR_PRIMARY, bold = true, align = Paint.Align.RIGHT)
                 )
-                y += 31f
+                if (hasPix) {
+                    val pixType = com.leandromeda.rumo.domain.logic.PixKeyHelper.typeLabelPt(t.to.pixKey)
+                    val pixPaint = textPaint(8.3f, COLOR_MUTED)
+                    c.drawText(
+                        truncateToWidth("Chave PIX ($pixType): ${t.to.pixKey}", pixPaint, CONTENT_WIDTH - 24f),
+                        MARGIN + 12f,
+                        y + 31.5f,
+                        pixPaint
+                    )
+                }
+                y += boxH + 5f
             }
             y += 10f
         }

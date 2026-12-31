@@ -115,6 +115,7 @@ class TripRepository(
         dao.upsertTrip(trip)
 
         val selfName = preferencesStore.state.value.userDisplayName.ifBlank { "Eu" }
+        val selfPixKey = preferencesStore.state.value.userPixKey
         val participants = buildList {
             add(
                 ParticipantEntity(
@@ -123,7 +124,8 @@ class TripRepository(
                     name = selfName,
                     colorIndex = 0,
                     isCurrentUser = true,
-                    updatedAt = now
+                    updatedAt = now,
+                    pixKey = selfPixKey
                 )
             )
             friendNames
@@ -214,6 +216,24 @@ class TripRepository(
 
     suspend fun setCurrentUser(tripId: String, participantId: String) {
         dao.setCurrentUserForTrip(tripId, participantId)
+        val selfPixKey = preferencesStore.state.value.userPixKey
+        if (selfPixKey.isNotBlank()) {
+            val target = dao.getParticipantsForTrip(tripId).firstOrNull { it.id == participantId }
+            if (target != null && target.pixKey.isBlank()) {
+                val now = System.currentTimeMillis()
+                dao.updateParticipantPixKey(participantId, selfPixKey, now)
+                touchTrip(tripId, now)
+            }
+        }
+    }
+
+    suspend fun updateCurrentUserPixKey(pixKey: String): List<String> {
+        val clean = pixKey.trim()
+        val now = System.currentTimeMillis()
+        val tripIds = dao.getTripIdsWithCurrentUser()
+        dao.updateCurrentUserPixKeyAcrossTrips(clean, now)
+        tripIds.forEach { tripId -> touchTrip(tripId, now) }
+        return tripIds
     }
 
     suspend fun renameDefaultSelfParticipants(newName: String) {
@@ -230,13 +250,15 @@ class TripRepository(
 
         val now = System.currentTimeMillis()
         val selfName = preferencesStore.state.value.userDisplayName.ifBlank { "Eu" }
+        val selfPixKey = preferencesStore.state.value.userPixKey
         val entity = ParticipantEntity(
             id = UUID.randomUUID().toString(),
             tripId = tripId,
             name = selfName,
             colorIndex = 0,
             isCurrentUser = true,
-            updatedAt = now
+            updatedAt = now,
+            pixKey = selfPixKey
         )
         dao.upsertParticipant(entity)
         return entity.toDomain()
@@ -601,7 +623,8 @@ class TripRepository(
                 ReceiptOcrManager.saveSyncedReceiptBase64(appContext, expenseId, base64)
             },
             localDeviceId = preferencesStore.state.value.deviceId,
-            localSettlements = localSettlements
+            localSettlements = localSettlements,
+            preferredUserPixKey = preferencesStore.state.value.userPixKey
         )
 
         val now = System.currentTimeMillis()
@@ -635,7 +658,8 @@ class TripRepository(
                     colorIndex = p.colorIndex,
                     isCurrentUser = p.isCurrentUser,
                     updatedAt = p.updatedAt,
-                    deleted = p.deleted
+                    deleted = p.deleted,
+                    pixKey = p.pixKey
                 )
             }
         )
@@ -732,7 +756,8 @@ class TripRepository(
         colorIndex = colorIndex,
         isCurrentUser = isCurrentUser,
         updatedAt = updatedAt,
-        deleted = deleted
+        deleted = deleted,
+        pixKey = pixKey
     )
 
     private fun ExpenseWithSplits.toDomain() = Expense(

@@ -11,6 +11,7 @@ import java.util.UUID
 data class AppPreferences(
     val deviceId: String = "",
     val userDisplayName: String = "Eu",
+    val userPixKey: String = "",
     val onboardingCompleted: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val relayServerUrl: String = DEFAULT_RELAY_URL,
@@ -47,6 +48,7 @@ class PreferencesStore(context: Context) {
         return AppPreferences(
             deviceId = deviceId,
             userDisplayName = storedName,
+            userPixKey = prefs.getString(KEY_USER_PIX_KEY, "").orEmpty().trim(),
             onboardingCompleted = completed,
             themeMode = ThemeMode.fromNameOrDefault(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name).orEmpty()),
             relayServerUrl = prefs.getString(KEY_RELAY_URL, AppPreferences.DEFAULT_RELAY_URL)
@@ -85,6 +87,12 @@ class PreferencesStore(context: Context) {
             userDisplayName = clean,
             onboardingCompleted = true
         )
+    }
+
+    fun setUserPixKey(pixKey: String) {
+        val clean = pixKey.trim()
+        prefs.edit().putString(KEY_USER_PIX_KEY, clean).apply()
+        _state.value = _state.value.copy(userPixKey = clean)
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -134,6 +142,7 @@ class PreferencesStore(context: Context) {
     companion object {
         private const val KEY_DEVICE_ID = "local_device_id"
         private const val KEY_USER_NAME = "user_display_name"
+        private const val KEY_USER_PIX_KEY = "user_pix_key"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_RELAY_URL = "relay_server_url"

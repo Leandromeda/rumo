@@ -83,6 +83,15 @@ interface RumoDao {
     @Query("UPDATE participants SET isCurrentUser = CASE WHEN id = :participantId THEN 1 ELSE 0 END WHERE tripId = :tripId")
     suspend fun setCurrentUserForTrip(tripId: String, participantId: String)
 
+    @Query("UPDATE participants SET pixKey = :pixKey, updatedAt = :updatedAt WHERE id = :participantId")
+    suspend fun updateParticipantPixKey(participantId: String, pixKey: String, updatedAt: Long)
+
+    @Query("SELECT DISTINCT tripId FROM participants WHERE isCurrentUser = 1 AND deleted = 0")
+    suspend fun getTripIdsWithCurrentUser(): List<String>
+
+    @Query("UPDATE participants SET pixKey = :pixKey, updatedAt = :updatedAt WHERE isCurrentUser = 1 AND deleted = 0")
+    suspend fun updateCurrentUserPixKeyAcrossTrips(pixKey: String, updatedAt: Long)
+
     @Query("UPDATE participants SET name = :newName, updatedAt = :updatedAt WHERE isCurrentUser = 1 AND name = 'Eu' AND deleted = 0")
     suspend fun renameDefaultSelfParticipants(newName: String, updatedAt: Long)
 

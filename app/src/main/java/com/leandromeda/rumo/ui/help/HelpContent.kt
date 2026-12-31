@@ -154,6 +154,7 @@ object HelpContent {
             bullets = listOf(
                 "O cartão de resumo mostra o total compartilhado, seus gastos particulares, sua cota na viagem e seu saldo final (a receber ou a pagar).",
                 "A aba Acerto lista o balanço individual de cada amigo com barras comparativas entre quanto cada pessoa pagou e sua cota na viagem, além de calcular o menor número de transferências para quitar tudo.",
+                "Chave PIX preferencial: cadastre sua chave PIX (Celular, E-mail, CPF/CNPJ ou Aleatória) em Ajustes > Chave PIX para recebimento. Ela é sincronizada com as viagens do grupo e aparece com cópia em 1 toque nos cartões da aba Acerto, no diálogo de registrar PIX, na aba Pessoas, no resumo em texto e no relatório em PDF.",
                 "Registrar acerto do momento (PIX): toque em \"Registrar PIX\" na transferência sugerida (ou em \"Registrar acerto avulso\") para registrar um pagamento parcial ou completo que abate/zera a dívida naquele instante sem alterar o total de gastos da viagem.",
                 "Acerto total (várias transferências): quando houver 2 ou mais transferências pendentes no grupo, o botão \"Acerto total\" permite quitar todas de uma só vez e zerar a viagem — se novos gastos surgirem depois, apenas a diferença nova será cobrada.",
                 "Histórico de acertos: todos os pagamentos registrados ficam salvos, sincronizados com o grupo e podem ser desfeitos por quem os registrou ou pelo criador da viagem.",

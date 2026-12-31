@@ -1,6 +1,10 @@
 package com.leandromeda.rumo.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
@@ -95,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import com.leandromeda.rumo.R
 import com.leandromeda.rumo.domain.logic.ExpenseDayGrouper
 import com.leandromeda.rumo.domain.logic.FuelCostCalculator
+import com.leandromeda.rumo.domain.logic.PixKeyHelper
 import com.leandromeda.rumo.domain.logic.TripReportBuilder
 import com.leandromeda.rumo.domain.model.Expense
 import com.leandromeda.rumo.domain.model.ExpenseCategory
@@ -260,6 +266,12 @@ fun TripDetailScreen(
         }
     }
 
+    fun copyPixKey(pixKey: String, ownerName: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Chave PIX", pixKey))
+        Toast.makeText(context, "Chave PIX de $ownerName copiada!", Toast.LENGTH_SHORT).show()
+    }
+
     fun shareSummaryText() {
         val sb = StringBuilder()
         sb.appendLine("Resumo da viagem: ${trip.name}")
@@ -286,7 +298,8 @@ fun TripDetailScreen(
             sb.appendLine()
             sb.appendLine("Acerto de contas:")
             state.summary.settlements.forEach { t ->
-                sb.appendLine("- ${t.from.name} -> ${t.to.name}: ${Formatters.currency(t.amountCents, trip.currencyCode)}")
+                val pixSuffix = if (t.to.pixKey.isNotBlank()) " · PIX: ${t.to.pixKey}" else ""
+                sb.appendLine("- ${t.from.name} -> ${t.to.name}: ${Formatters.currency(t.amountCents, trip.currencyCode)}$pixSuffix")
             }
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -859,6 +872,55 @@ fun TripDetailScreen(
                                                     modifier = Modifier.weight(1f, fill = false)
                                                 )
                                             }
+                                            if (transfer.to.pixKey.isNotBlank()) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                                                        .clickable { copyPixKey(transfer.to.pixKey, transfer.to.name) }
+                                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = "PIX (${PixKeyHelper.typeLabelPt(transfer.to.pixKey)})",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                        Text(
+                                                            text = transfer.to.pixKey,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.ContentCopy,
+                                                            contentDescription = "Copiar chave PIX",
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                        Text(
+                                                            text = "Copiar",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                }
+                                            }
                                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -1172,7 +1234,8 @@ fun TripDetailScreen(
                             recordedSettlements = state.recordedSettlements,
                             onAddParticipant = onAddParticipant,
                             onRemoveParticipant = onRemoveParticipant,
-                            onSetCurrentUser = onSetCurrentUser
+                            onSetCurrentUser = onSetCurrentUser,
+                            onCopyPixKey = ::copyPixKey
                         )
                     }
                 }
@@ -1717,7 +1780,8 @@ private fun ParticipantsSection(
     recordedSettlements: List<SettlementRecord>,
     onAddParticipant: (String) -> Unit,
     onRemoveParticipant: (String) -> Unit,
-    onSetCurrentUser: (String) -> Unit
+    onSetCurrentUser: (String) -> Unit,
+    onCopyPixKey: (pixKey: String, ownerName: String) -> Unit = { _, _ -> }
 ) {
     var newName by remember { mutableStateOf("") }
     var blockedRemoveParticipant by remember { mutableStateOf<Pair<Participant, Int>?>(null) }
@@ -1800,7 +1864,9 @@ private fun ParticipantsSection(
                             Column {
                                 Text(
                                     text = person.name,
-                                    style = MaterialTheme.typography.titleSmall
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (person.isCurrentUser) {
                                     Text(
@@ -1808,6 +1874,31 @@ private fun ParticipantsSection(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
+                                }
+                                if (person.pixKey.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { onCopyPixKey(person.pixKey, person.name) }
+                                            .padding(vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "PIX: ${person.pixKey}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copiar chave PIX",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

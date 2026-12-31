@@ -1,6 +1,9 @@
 package com.leandromeda.rumo.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,11 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
@@ -35,6 +42,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,13 +55,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.leandromeda.rumo.BuildConfig
 import com.leandromeda.rumo.R
 import com.leandromeda.rumo.data.local.AppPreferences
+import com.leandromeda.rumo.domain.logic.PixKeyHelper
+import com.leandromeda.rumo.domain.logic.PixKeyType
 import com.leandromeda.rumo.domain.model.ThemeMode
 import com.leandromeda.rumo.ui.components.MinimalCard
 import com.leandromeda.rumo.update.AppUpdateState
@@ -72,6 +86,7 @@ fun SettingsScreen(
     onOpenHelp: () -> Unit,
     onStartTutorial: () -> Unit,
     onSaveDisplayName: (String) -> Unit,
+    onSavePixKey: (String) -> Unit = {},
     onSelectTheme: (ThemeMode) -> Unit,
     onSaveRelayUrl: (String) -> Unit,
     onToggleAutoSync: (Boolean) -> Unit,
@@ -79,6 +94,15 @@ fun SettingsScreen(
 ) {
     var nameInput by remember(preferences.userDisplayName) {
         mutableStateOf(preferences.userDisplayName)
+    }
+    var pixKeyInput by remember(preferences.userPixKey) {
+        mutableStateOf(preferences.userPixKey)
+    }
+    var selectedPixType by remember(preferences.userPixKey) {
+        mutableStateOf(PixKeyHelper.detectType(preferences.userPixKey))
+    }
+    var pixSavedFeedback by remember {
+        mutableStateOf(false)
     }
     var relayInput by remember(preferences.relayServerUrl) {
         mutableStateOf(preferences.relayServerUrl)
@@ -135,6 +159,186 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("Salvar nome")
+                    }
+                }
+            }
+
+            item {
+                val trimmedPix = pixKeyInput.trim()
+                val hasPixChanges = trimmedPix != preferences.userPixKey
+                val keyboardType = when (selectedPixType) {
+                    PixKeyType.PHONE -> KeyboardType.Phone
+                    PixKeyType.EMAIL -> KeyboardType.Email
+                    PixKeyType.CPF_CNPJ -> KeyboardType.Number
+                    PixKeyType.RANDOM -> KeyboardType.Text
+                }
+                MinimalCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Payments,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Chave PIX para recebimento",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Sua chave preferencial para receber acertos. Ela é sincronizada com o grupo para facilitar o pagamento.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PixKeyType.entries.forEach { type ->
+                            val selected = selectedPixType == type
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                },
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { selectedPixType = type }
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = type.labelPt,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = pixKeyInput,
+                        onValueChange = { next ->
+                            pixKeyInput = next
+                            pixSavedFeedback = false
+                            if (next.trim().length >= 5) {
+                                selectedPixType = PixKeyHelper.detectType(next)
+                            }
+                        },
+                        label = { Text("Chave PIX (${selectedPixType.labelPt})") },
+                        placeholder = {
+                            Text(
+                                text = selectedPixType.placeholderPt,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        trailingIcon = if (pixKeyInput.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = {
+                                        pixKeyInput = ""
+                                        pixSavedFeedback = false
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Limpar chave PIX",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = keyboardType,
+                            imeAction = ImeAction.Done
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                onSavePixKey(trimmedPix)
+                                pixSavedFeedback = true
+                            },
+                            enabled = hasPixChanges,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = if (trimmedPix.isEmpty() && preferences.userPixKey.isNotEmpty()) {
+                                    "Remover chave"
+                                } else {
+                                    "Salvar chave PIX"
+                                },
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        if (preferences.userPixKey.isNotBlank() && trimmedPix.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    pixKeyInput = ""
+                                    onSavePixKey("")
+                                    pixSavedFeedback = false
+                                }
+                            ) {
+                                Text("Remover", maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                    if (pixSavedFeedback && preferences.userPixKey.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircleOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Chave PIX salva (${PixKeyHelper.typeLabelPt(preferences.userPixKey)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }
